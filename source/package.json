@@ -1,0 +1,14 @@
+{
+  "name": "street-corner",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node verify.mjs"
+  },
+  "dependencies": {
+    "esbuild": "^0.28.2",
+    "puppeteer-core": "^26.3.0",
+    "three": "^0.188.0"
+  }
+}
