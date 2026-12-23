@@ -1,0 +1,4 @@
+node_modules/
+screenshots/
+verification.json
+.DS_Store
