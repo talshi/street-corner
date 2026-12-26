@@ -457,12 +457,22 @@ function makeDroneRoofIndex(arrays){
   if(p>=-1e-5&&q>=-1e-5&&r>=-1e-5)y=Math.max(y,p*a[i+1]+q*a[i+4]+r*a[i+7]);
  }return y;};
 }
+function stepDroneCameraYaw(camera,target,seconds){
+ const dt=Math.min(.20,Math.max(0,seconds));if(!dt)return;
+ const delta=camera.yaw-target,error=Math.atan2(Math.sin(delta),Math.cos(delta));
+ const omega=20,rate=camera.velocity,joint=rate+omega*error,decay=Math.exp(-omega*dt);
+ // Critically damped follow on the nearest arc. The target still steers the aircraft immediately.
+ camera.yaw+=-error+(error+joint*dt)*decay;
+ camera.velocity=(rate-omega*joint*dt)*decay;
+}
+
 function createDrone({host,scene,camera,canvas,modal,keys,player,headingState=player,resetWalk,markDirty,releaseTouch=()=>{},groundAt,roofAt,validAt,pad,blocked,debug,art}){
  const doc=host.document,button=doc.createElement('button'),panel=doc.createElement('div'),gauges=doc.createElement('b'),hint=doc.createElement('small'),row=doc.createElement('div');
  button.id='street-drone';button.type='button';button.title='רחפן וחזרה להליכה (U)';
  panel.id='street-drone-hud';panel.dir='rtl';panel.hidden=true;panel.setAttribute('aria-label','בקרת רחפן');hint.textContent=pad.touch?'ג׳ויסטיק לתנועה · גרירה לסיבוב':'WASD תנועה · Q/E סיבוב · רווח/C גובה · Z מצלמה';
  const down=new Set(),holds=new Map();let drag=null,lastLabel='';
  const v={active:false,x:0,y:0,z:0,vx:0,vy:0,vz:0,yaw:0,view:0};
+ const follow={yaw:0,velocity:0};
  const labels=['מצלמה קדימה','מצלמה מטה','מבט אחורי'];
  const {Group,Mesh,boxGeometry,cylinderGeometry,material}=art, craft=new Group();craft.visible=false;scene.add(craft);
  const shell=material('drone-shell',0x343b41,.48,.25),arm=material('drone-arms',0x222c32,.51,.23),light=material('drone-marking',0xf2a959,.38,.07),dark=material('drone-camera',0x192125,.52,.17);
@@ -477,7 +487,7 @@ function createDrone({host,scene,camera,canvas,modal,keys,player,headingState=pl
  function clear(){down.clear();holds.clear();drag=null;v.vx=v.vy=v.vz=0;}
  function sync(){button.textContent=v.active?'סיום רחפן':'רחפן';button.setAttribute('aria-pressed',String(v.active));panel.hidden=!v.active;doc.body.classList.toggle('droning',v.active);if(!v.active)craft.visible=false;markDirty();}
  function toggle(){if(modal.open||(!v.active&&blocked()))return;const active=!v.active;clear();resetWalk();keys.clear();releaseTouch();
-  if(active){const {x,z}=player,ground=groundAt(x,z);v.x=x;v.z=z;v.y=Math.min(ground+108,Math.max(ground+23,clearance(x,z)+2));v.yaw=headingState.yaw;v.view=0;lastLabel='';if(doc.pointerLockElement)doc.exitPointerLock();}
+  if(active){const {x,z}=player,ground=groundAt(x,z);v.x=x;v.z=z;v.y=Math.min(ground+108,Math.max(ground+23,clearance(x,z)+2));v.yaw=headingState.yaw;follow.yaw=v.yaw;follow.velocity=0;v.view=0;lastLabel='';if(doc.pointerLockElement)doc.exitPointerLock();}
   v.active=active;sync();canvas.focus({preventScroll:true});
  }
  function view(){v.view=(v.view+1)%labels.length;lastLabel='';markDirty();}
@@ -503,7 +513,7 @@ function createDrone({host,scene,camera,canvas,modal,keys,player,headingState=pl
   if(!v.active||modal.open)return;const dt=clamp(raw,0,.065);if(dt<=0)return;
   const side=read('KeyD','ArrowRight')-read('KeyA','ArrowLeft')+pad.x,fwd=read('KeyW','ArrowUp')-read('KeyS','ArrowDown')-pad.y;
   const n=Math.max(1,Math.hypot(side,fwd)),turn=read('KeyQ')-read('KeyE');let up=read('Space')-read('KeyC');for(const value of holds.values())up+=value;
-  v.yaw+=turn*1.35*dt;const sin=Math.sin(v.yaw),cos=Math.cos(v.yaw),smooth=1-Math.exp(-dt*10);
+  v.yaw+=turn*1.35*dt;stepDroneCameraYaw(follow,v.yaw,raw);const sin=Math.sin(v.yaw),cos=Math.cos(v.yaw),smooth=1-Math.exp(-dt*10);
   const vx=(side*cos-fwd*sin)*9.5/n,vz=(-side*sin-fwd*cos)*9.5/n;
   v.vx+=(vx-v.vx)*smooth;v.vz+=(vz-v.vz)*smooth;v.vy+=(clamp(up,-1,1)*5.8-v.vy)*smooth;
   const nextX=v.x+dt*v.vx,nextZ=v.z+dt*v.vz,maxY=groundAt(v.x,v.z)+108;
@@ -513,17 +523,17 @@ function createDrone({host,scene,camera,canvas,modal,keys,player,headingState=pl
   markDirty();
  }
  function render(){
-  if(!v.active)return;const sin=Math.sin(v.yaw),cos=Math.cos(v.yaw),chasing=v.view===2;
+  if(!v.active)return;const cameraYaw=follow.yaw,sin=Math.sin(cameraYaw),cos=Math.cos(cameraYaw),chasing=v.view===2;
   let back=3.6;
   if(chasing)for(let test=.8;test<3.6;test+=.45)if(clearance(v.x+sin*test,v.z+cos*test)>v.y+1.5){back=Math.max(.45,test-.4);break;}
   craft.visible=chasing;craft.position.set(v.x,v.y,v.z);craft.rotation.y=v.yaw;
-  if(chasing){camera.position.set(v.x+sin*back,v.y+1.55,v.z+cos*back);camera.rotation.set(-Math.atan2(1.55,back),v.yaw,0,'YXZ');}
-  else{camera.position.set(v.x,v.y,v.z);camera.rotation.set(v.view===1?-1.30:-.235,v.yaw,0,'YXZ');}
+  if(chasing){camera.position.set(v.x+sin*back,v.y+1.55,v.z+cos*back);camera.rotation.set(-Math.atan2(1.55,back),cameraYaw,0,'YXZ');}
+  else{camera.position.set(v.x,v.y,v.z);camera.rotation.set(v.view===1?-1.30:-.235,cameraYaw,0,'YXZ');}
   const fov=v.view===1?64:61;if(Math.abs(camera.fov-fov)>.01){camera.fov=fov;camera.updateProjectionMatrix();}
   const altitude=Math.round(v.y-groundAt(v.x,v.z)),speed=Math.round(Math.hypot(v.vx,v.vz)*3.6),label=`רחפן · ${altitude} מ׳ · ${speed} קמ״ש · ${labels[v.view]}`;
   if(label!==lastLabel){gauges.textContent=label;lastLabel=label;}
  }
- if(debug)host.streetDroneQA={inspect:()=>({...v,roof:roofAt(v.x,v.z),floor:clearance(v.x,v.z),ground:{x:player.x,z:player.z,yaw:headingState.yaw,pitch:headingState.pitch}})};
+ if(debug)host.streetDroneQA={inspect:()=>({...v,viewYaw:follow.yaw,viewVelocity:follow.velocity,renderYaw:camera.rotation.y,roof:roofAt(v.x,v.z),floor:clearance(v.x,v.z),ground:{x:player.x,z:player.z,yaw:headingState.yaw,pitch:headingState.pitch}})};
  return {state:v,button,clear,advance,render};
 }
 
@@ -6243,7 +6253,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
---><nav id="street-shell" hidden aria-label="בחירת אזור"><button type="button" data-street="dizengoff" aria-pressed="true">דיזנגוף</button><button type="button" data-street="delft" aria-pressed="false">דלפט</button></nav><span dir="ltr" id="street-version">v0.3.9</span><section id="street-loading" hidden><div id="street-load-text" role="status">טוענים את דלפט…</div><button type="button" id="street-retry" hidden>לנסות שוב</button></section>
+--><nav id="street-shell" hidden aria-label="בחירת אזור"><button type="button" data-street="dizengoff" aria-pressed="true">דיזנגוף</button><button type="button" data-street="delft" aria-pressed="false">דלפט</button></nav><span dir="ltr" id="street-version">v0.3.10</span><section id="street-loading" hidden><div id="street-load-text" role="status">טוענים את דלפט…</div><button type="button" id="street-retry" hidden>לנסות שוב</button></section>
 <script>(() => {
  const nav=document.querySelector('#street-shell'), buttons=[...nav.querySelectorAll('button')], loading=document.querySelector('#street-loading'), text=document.querySelector('#street-load-text'), retry=document.querySelector('#street-retry');
  let active='dizengoff', frame, ready=false, pending=false, messageTimer, generation=0;
