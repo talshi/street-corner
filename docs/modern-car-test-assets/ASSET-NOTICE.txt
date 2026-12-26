@@ -1,0 +1,9 @@
+Street Corner modern car playtest asset notices
+
+Model: Five-Door Hatchback, v1, tevy; CC0 1.0 Universal.
+Publisher: https://tevy.dev/models/hatchback
+License deed: https://creativecommons.org/publicdomain/zero/1.0/
+The upstream GLB is unmodified. Wheel, cockpit camera-relative visibility and trim changes are made at runtime for this playtest.
+
+JavaScript includes Three.js (MIT) and meshoptimizer decoder (MIT). See LICENSE-three.txt and LICENSE-meshoptimizer.txt.
+Basis Universal KTX2 decoder files are included unmodified from Three.js (Apache License 2.0). See LICENSE-basis.txt and NOTICE-basis.txt.
