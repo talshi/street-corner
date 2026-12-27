@@ -1,0 +1,9 @@
+Street Corner vehicle models (CC0 1.0): Five-Door Hatchback v1 by tevy, https://tevy.dev/models/hatchback.
+LOD0 (player car), LOD1 (moving traffic), LOD2 (parked traffic); published v1 downloads:
+https://tevy.dev/models/hatchback/v1/lod0.glb
+https://tevy.dev/models/hatchback/v1/lod1.glb
+https://tevy.dev/models/hatchback/v1/lod2.glb
+https://creativecommons.org/publicdomain/zero/1.0/
+Street Corner changes paint, proportions, glass, animation and cockpit display at runtime.
+The module includes Three.js/GLTFLoader (MIT) and meshoptimizer decoder (MIT).
+The Basis Universal transcoder JS/WASM is Apache 2.0; see LICENSE-basis.txt and NOTICE-basis.txt.
