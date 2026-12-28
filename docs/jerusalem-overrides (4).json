@@ -1,0 +1,4 @@
+{
+  "_readme": "Per-building override slot for hand-polished landmarks. Key = OSM way id as it appears in the pack. Value = {h, model, rot, y, scale}. While a building has an entry the client skips the generic extrusion and places the hand-crafted model instead; footprint and height in the pack stay authoritative. No landmark models exist yet.",
+  "_example": { "123456789": { "h": 68, "model": "azrieli-circular.glb", "rot": 0, "y": 0, "scale": 1 } }
+}
