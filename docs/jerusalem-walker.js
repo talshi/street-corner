@@ -30458,18 +30458,87 @@ facMat.onBeforeCompile = (sh) => {
     glass = mix(glass, frameCol*0.92, mull*0.85);
     float sill = smoothstep(0.012,0.0,abs(f.y-(wy0-0.035)))*step(wx0-0.05,f.x)*step(f.x,wx1+0.05);
     float lintel = smoothstep(0.020,0.0,abs(f.y-(wy1+0.035)))*step(wx0-0.05,f.x)*step(f.x,wx1+0.05);
+    float egx = min(f.x-wx0, wx1-f.x)/(wx1-wx0);
+    float egy = min(f.y-wy0, wy1-f.y)/(wy1-wy0);
+    float edge = min(egx,egy);
+    glass *= mix(0.42,1.0,smoothstep(0.0,0.30,edge));
+    glass *= mix(0.62,1.0,smoothstep(0.0,0.55,(wy1-f.y)/(wy1-wy0)));
+    glass *= mix(0.80,1.0,smoothstep(0.0,0.55,(f.y-wy0)/(wy1-wy0)));
+    wall *= mix(0.80,1.0,smoothstep(wy0-0.22,wy0-0.02,f.y));
     vec3 col = wall;
     col = mix(col, wall*0.55, lintel*0.8);
     col = mix(col, frameCol, clamp(frame,0.0,1.0));
     col = mix(col, glass, inWin);
-    col = mix(col, vec3(0.92,0.90,0.86), sill*0.55);
+    col = mix(col, vec3(0.95,0.93,0.89), sill*0.80);
+    col = mix(col, frameCol*0.86, clamp(lintel*0.9,0.0,1.0));
     diffuseColor.rgb = col;
   }`);
 };
 var ovMat = new MeshLambertMaterial({ color: 10467016 });
 var ovCount = 0;
-var roadMat = new MeshBasicMaterial({ color: 3816768, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-var walkMat = new MeshBasicMaterial({ color: 9276292, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+function groundTex(kind) {
+  const N = 128, c = document.createElement("canvas");
+  c.width = c.height = N;
+  const x = c.getContext("2d");
+  if (kind === "walk") {
+    x.fillStyle = "#b4b1a8";
+    x.fillRect(0, 0, N, N);
+    for (let i = 0; i < 2600; i++) {
+      const a = Math.random() * 0.1;
+      x.fillStyle = `rgba(0,0,0,${a})`;
+      x.fillRect(Math.random() * N, Math.random() * N, 2, 2);
+    }
+    x.strokeStyle = "rgba(60,58,54,0.55)";
+    x.lineWidth = 2;
+    for (let i = 0; i <= 2; i++) {
+      const q = i * N / 2;
+      x.beginPath();
+      x.moveTo(q, 0);
+      x.lineTo(q, N);
+      x.stroke();
+      x.beginPath();
+      x.moveTo(0, q);
+      x.lineTo(N, q);
+      x.stroke();
+    }
+    x.strokeStyle = "rgba(255,255,255,0.18)";
+    x.lineWidth = 1;
+    for (let i = 0; i <= 2; i++) {
+      const q = i * N / 2 + 2;
+      x.beginPath();
+      x.moveTo(q, 0);
+      x.lineTo(q, N);
+      x.stroke();
+    }
+  } else {
+    x.fillStyle = "#3f4245";
+    x.fillRect(0, 0, N, N);
+    for (let i = 0; i < 9e3; i++) {
+      const g = Math.random();
+      x.fillStyle = g > 0.5 ? `rgba(255,255,255,${Math.random() * 0.035})` : `rgba(0,0,0,${Math.random() * 0.09})`;
+      x.fillRect(Math.random() * N, Math.random() * N, 2, 2);
+    }
+    for (let i = 0; i < 40; i++) {
+      x.strokeStyle = `rgba(0,0,0,${Math.random() * 0.12})`;
+      x.lineWidth = 1 + Math.random() * 2;
+      x.beginPath();
+      const y0 = Math.random() * N;
+      x.moveTo(0, y0);
+      x.bezierCurveTo(N * 0.3, y0 + 6, N * 0.6, y0 - 6, N, y0);
+      x.stroke();
+    }
+  }
+  const t = new CanvasTexture(c);
+  t.wrapS = t.wrapT = RepeatWrapping;
+  t.anisotropy = 4;
+  t.colorSpace = SRGBColorSpace;
+  return t;
+}
+var roadTex = groundTex("road");
+var walkTex = groundTex("walk");
+var roadMat = new MeshLambertMaterial({ map: roadTex, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+var walkMat = new MeshLambertMaterial({ map: walkTex, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+var kerbMat = new MeshLambertMaterial({ color: 13355199, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -1.5, polygonOffsetUnits: -1.5 });
 var greenMat = new MeshLambertMaterial({ color: 3494970 });
 var player = { x: 0, z: 0, yaw: 0, pitch: 0 };
 var buildings = [];
@@ -30485,6 +30554,8 @@ var spawn = null;
 var seen = /* @__PURE__ */ new Set();
 var ROADQ = [];
 var WALKQ = [];
+var WALKUV = [];
+var ROADUV = [];
 var _keys = Object.keys(header.tiles);
 var _sx = 0;
 var _sy = 0;
@@ -30566,21 +30637,25 @@ for (const key of Object.keys(header.tiles)) {
       const ux = dx / L, uz = -dy / L;
       const nx = -uz, nz = ux;
       const px1 = ox + x1, pz1 = -(oy + y1), px2 = ox + x2, pz2 = -(oy + y2);
-      const add = (arr, ww, y0) => {
+      const add = (arr, ww, y0, tile) => {
+        const UVQ = arr === WALKQ ? WALKUV : ROADUV;
         const hw = ww / 2;
-        arr.push(px1 + nx * hw, y0, pz1 + nz * hw, px1 - nx * hw, y0, pz1 - nz * hw, px2 - nx * hw, y0, pz2 - nz * hw);
-        arr.push(px1 + nx * hw, y0, pz1 + nz * hw, px2 - nx * hw, y0, pz2 - nz * hw, px2 + nx * hw, y0, pz2 + nz * hw);
+        const q = (X, Z) => [X / tile, Z / tile];
+        const a1 = [px1 + nx * hw, y0, pz1 + nz * hw], a2 = [px1 - nx * hw, y0, pz1 - nz * hw], b2 = [px2 - nx * hw, y0, pz2 - nz * hw], b1 = [px2 + nx * hw, y0, pz2 + nz * hw];
+        arr.push(...a1, ...a2, ...b2, ...a1, ...b2, ...b1);
+        const u1 = q(a1[0], a1[2]), u2 = q(a2[0], a2[2]), v2 = q(b2[0], b2[2]), v1 = q(b1[0], b1[2]);
+        UVQ.push(...u1, ...u2, ...v2, ...u1, ...v2, ...v1);
       };
-      add(WALKQ, w + 6, 0.06);
-      add(ROADQ, w, 0.1);
+      add(WALKQ, w + 6, 0.06, 3);
+      add(ROADQ, w, 0.1, 4);
       if (!spawn && r.c <= 6 && L > 12) spawn = { x: ox + x1, z: -(oy + y1) };
     }
   }
 }
-var kerbMat = new MeshBasicMaterial({ color: 12170925, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -1.5, polygonOffsetUnits: -1.5 });
-for (const [arr, mat] of [[ROADQ, roadMat], [WALKQ, walkMat]]) {
+for (const [arr, mat, uv] of [[ROADQ, roadMat, ROADUV], [WALKQ, walkMat, WALKUV]]) {
   const g = new BufferGeometry();
   g.setAttribute("position", new Float32BufferAttribute(arr, 3));
+  g.setAttribute("uv", new Float32BufferAttribute(uv, 2));
   g.computeVertexNormals();
   const m = new Mesh(g, mat);
   m.renderOrder = 1;
