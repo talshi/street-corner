@@ -30456,8 +30456,9 @@ var WebGLRenderer = class {
 
 // osm-walker.mjs
 var status = document.getElementById("status");
-var PACK = "./jerusalem-pack.scp";
-var PANELS = ["./jerusalem-panels-1.scp", "./jerusalem-panels-2.scp", "./jerusalem-panels-e.scp", "./jerusalem-panels-f.scp"];
+var ASSET_V = "?v=4";
+var PACK = "./jerusalem-pack.scp" + ASSET_V;
+var PANELS = ["./jerusalem-panels-1.scp" + ASSET_V, "./jerusalem-panels-2.scp" + ASSET_V, "./jerusalem-panels-e.scp" + ASSET_V, "./jerusalem-panels-f.scp" + ASSET_V];
 async function range(url, start, len, tries) {
   const n = tries || 3;
   let last;
@@ -30493,7 +30494,7 @@ var TER = null;
 try {
   const tctl = new AbortController();
   const tto = setTimeout(() => tctl.abort(), 9000);
-  const tr = await fetch("./jerusalem-terrain.scpt", { signal: tctl.signal });
+  const tr = await fetch("./jerusalem-terrain.scpt" + ASSET_V, { signal: tctl.signal });
   clearTimeout(tto);
   if (tr.ok) {
     const tb = new Uint8Array(await tr.arrayBuffer());
