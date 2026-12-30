@@ -30474,6 +30474,27 @@ for (let pi = 0; pi < PANELS.length; pi++) {
   pBase.push(8 + phl);
   for (const pk in ph.tiles) pHeader.tiles[pk] = [pi, ph.tiles[pk][0], ph.tiles[pk][1]];
 }
+var TER = null;
+try {
+  const tr = await fetch("./jerusalem-terrain.scpt");
+  if (tr.ok) {
+    const tb = new Uint8Array(await tr.arrayBuffer());
+    const thl = new DataView(tb.buffer).getUint32(4, true);
+    TER = { hd: JSON.parse(new TextDecoder().decode(tb.slice(8, 8 + thl))), q: new Int16Array(tb.buffer, 8 + thl) };
+  }
+} catch (e) {
+  console.warn("terrain", e);
+}
+function heightAt(x, z) {
+  if (!TER) return 0;
+  const hd = TER.hd, cell = hd.cell, w = hd.w;
+  const fx = (x + OX0 - hd.merc0[0]) / cell, fy = (hd.merc0[1] - (OY0 - z)) / cell;
+  if (fx < 0 || fy < 0 || fx >= w - 1 || fy >= hd.h - 1) return 0;
+  const i = Math.floor(fx), j = Math.floor(fy), ax = fx - i, ay = fy - j, q = TER.q;
+  const h00 = q[j * w + i] / 10, h10 = q[j * w + i + 1] / 10, h01 = q[(j + 1) * w + i] / 10, h11 = q[(j + 1) * w + i + 1] / 10;
+  const h = h00 * (1 - ax) * (1 - ay) + h10 * ax * (1 - ay) + h01 * (1 - ax) * ay + h11 * ax * ay;
+  return (h - 799) * 1.2;
+}
 var OVR = {};
 try {
   const r = await fetch("./jerusalem-overrides.json", { cache: "no-store" });
@@ -30684,7 +30705,7 @@ var loadedBuildings = 0;
 var wallMat = new MeshLambertMaterial({ map: stoneTex(), vertexColors: true, side: DoubleSide });
 var glassMat = new MeshPhongMaterial({ color: 5927302, shininess: 90, specular: 10466500, side: DoubleSide });
 var sillMat = new MeshLambertMaterial({ color: 14736593, side: DoubleSide });
-var roofMat = new MeshLambertMaterial({ color: 9275257 });
+var roofMat = new MeshLambertMaterial({ color: 9275257, side: DoubleSide });
 var greenMat = new MeshLambertMaterial({ color: 3494970 });
 async function addPanels(key, group) {
   const ent = pHeader.tiles[key];
@@ -30799,7 +30820,8 @@ async function buildTile(key) {
     const sh = new Shape(a.p.map(([x, y]) => new Vector2(x, y)));
     const m = new Mesh(new ShapeGeometry(sh), greenMat);
     m.rotation.x = -Math.PI / 2;
-    m.position.set(ox, 0.02, -oy);
+    const gpx = a.p.reduce((s2, q) => s2 + q[0], 0) / a.p.length, gpz = a.p.reduce((s2, q) => s2 + q[1], 0) / a.p.length;
+    m.position.set(ox, heightAt(ox + gpx, -(oy + gpz)) + 0.02, -oy);
     group.add(m);
   }
   for (const b of blob.b) {
@@ -30818,7 +30840,7 @@ async function buildTile(key) {
       const cx = (Math.max(...xs) + Math.min(...xs)) / 2, cz = (Math.max(...zs) + Math.min(...zs)) / 2;
       const hh = ov.h || b.h || 30;
       const m = new Mesh(new BoxGeometry(w, hh, d), ovMat);
-      m.position.set(ox + cx, hh / 2, -(oy + cz));
+      m.position.set(ox + cx, heightAt(ox + cx, -(oy + cz)) + hh / 2, -(oy + cz));
       m.castShadow = true;
       m.receiveShadow = true;
       group.add(m);
@@ -30842,7 +30864,7 @@ async function buildTile(key) {
       g.setAttribute("color", new BufferAttribute(col, 3));
       const m = new Mesh(g, facMat);
       m.rotation.x = -Math.PI / 2;
-      m.position.set(ox, 0, -oy);
+      m.position.set(ox, heightAt(ox, -oy), -oy);
       m.castShadow = true;
       m.receiveShadow = true;
       group.add(m);
@@ -30863,7 +30885,8 @@ async function buildTile(key) {
         const UVQ = arr === WALKQ ? WALKUV : ROADUV;
         const hw = ww / 2;
         const q = (X, Z) => [X / tile, Z / tile];
-        const a1 = [px1 + nx * hw, y0, pz1 + nz * hw], a2 = [px1 - nx * hw, y0, pz1 - nz * hw], b2 = [px2 - nx * hw, y0, pz2 - nz * hw], b1 = [px2 + nx * hw, y0, pz2 + nz * hw];
+        const q1 = [px1 + nx * hw, pz1 + nz * hw], q2 = [px1 - nx * hw, pz1 - nz * hw], q3 = [px2 - nx * hw, pz2 - nz * hw], q4 = [px2 + nx * hw, pz2 + nz * hw];
+        const a1 = [q1[0], heightAt(q1[0], q1[1]) + y0, q1[1]], a2 = [q2[0], heightAt(q2[0], q2[1]) + y0, q2[1]], b2 = [q3[0], heightAt(q3[0], q3[1]) + y0, q3[1]], b1 = [q4[0], heightAt(q4[0], q4[1]) + y0, q4[1]];
         arr.push(...a1, ...a2, ...b2, ...a1, ...b2, ...b1);
         const u1 = q(a1[0], a1[2]), u2 = q(a2[0], a2[2]), v2 = q(b2[0], b2[2]), v1 = q(b1[0], b1[2]);
         UVQ.push(...u1, ...u2, ...v2, ...u1, ...v2, ...v1);
@@ -30931,13 +30954,37 @@ async function stream(px2, pz2, all) {
   }
 }
 var ground = new Mesh(new BoxGeometry(6e3, 2, 6e3), new MeshLambertMaterial({ color: 6973793 }));
-ground.position.y = -1;
+ground.position.y = -420;
 ground.receiveShadow = true;
 scene.add(ground);
 setTimeout(() => {
   ground.position.x = player.x;
   ground.position.z = player.z;
 }, 0);
+if (TER) {
+  const hd = TER.hd, w = hd.w, h = hd.h, cell = hd.cell;
+  const pos = new Float32Array(w * h * 3);
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const k = (j * w + i) * 3;
+    const mx = hd.merc0[0] + i * cell, my = hd.merc0[1] - j * cell;
+    const x = mx - OX0, z = OY0 - my;
+    pos[k] = x; pos[k + 1] = heightAt(x, z); pos[k + 2] = z;
+  }
+  const idx = new Uint32Array((w - 1) * (h - 1) * 6);
+  let n = 0;
+  for (let j = 0; j < h - 1; j++) for (let i = 0; i < w - 1; i++) {
+    const a = j * w + i, b = a + 1, c = a + w, d = c + 1;
+    idx[n++] = a; idx[n++] = c; idx[n++] = b; idx[n++] = b; idx[n++] = c; idx[n++] = d;
+  }
+  const tg = new BufferGeometry();
+  tg.setAttribute("position", new BufferAttribute(pos, 3));
+  tg.setIndex(new BufferAttribute(idx, 1));
+  tg.computeVertexNormals();
+  const tm = new Mesh(tg, new MeshLambertMaterial({ color: 9078642 }));
+  tm.receiveShadow = true;
+  tm.position.y = -0.25;
+  scene.add(tm);
+}
 var SPAWN = { x: -267, z: -1181.4, yaw: -3.111 };
 if (SPAWN) {
   player.x = SPAWN.x;
@@ -31005,7 +31052,7 @@ function frame(t) {
   const nz = player.z + (Math.cos(player.yaw) * -f - Math.sin(player.yaw) * s) * speed * dt;
   if (!blocked(nx, player.z)) player.x = nx;
   if (!blocked(player.x, nz)) player.z = nz;
-  camera.position.set(player.x, QAeye ? QAeye.y : 1.68, player.z);
+  camera.position.set(player.x, (QAeye ? QAeye.y : 1.68) + heightAt(player.x, player.z), player.z);
   camera.rotation.order = "YXZ";
   camera.rotation.set(QAeye ? QAeye.pitch : player.pitch, player.yaw, 0, "YXZ");
   sky.position.set(camera.position.x, camera.position.y - 40, camera.position.z);
