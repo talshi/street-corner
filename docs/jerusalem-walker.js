@@ -30458,10 +30458,25 @@ var WebGLRenderer = class {
 var status = document.getElementById("status");
 var PACK = "./jerusalem-pack.scp";
 var PANELS = ["./jerusalem-panels-a.scp", "./jerusalem-panels-b.scp"];
-async function range(url, start, len) {
-  const r = await fetch(url, { headers: { Range: `bytes=${start}-${start + len - 1}` } });
-  if (!r.ok && r.status !== 206) throw new Error("range " + r.status);
-  return new Uint8Array(await r.arrayBuffer());
+async function range(url, start, len, tries) {
+  const n = tries || 3;
+  let last;
+  for (let a = 0; a < n; a++) {
+    const ctl = new AbortController();
+    const to = setTimeout(() => ctl.abort(), 9000);
+    try {
+      const r = await fetch(url, { headers: { Range: `bytes=${start}-${start + len - 1}` }, signal: ctl.signal });
+      if (!r.ok && r.status !== 206) throw new Error("range " + r.status);
+      const b = new Uint8Array(await r.arrayBuffer());
+      clearTimeout(to);
+      return b;
+    } catch (e) {
+      clearTimeout(to);
+      last = e;
+      await new Promise((s2) => setTimeout(s2, 300 + a * 400));
+    }
+  }
+  throw last;
 }
 var head = await range(PACK, 0, 8);
 var headerLen = new DataView(head.buffer).getUint32(4, true);
@@ -30476,7 +30491,10 @@ for (let pi = 0; pi < PANELS.length; pi++) {
 }
 var TER = null;
 try {
-  const tr = await fetch("./jerusalem-terrain.scpt");
+  const tctl = new AbortController();
+  const tto = setTimeout(() => tctl.abort(), 9000);
+  const tr = await fetch("./jerusalem-terrain.scpt", { signal: tctl.signal });
+  clearTimeout(tto);
   if (tr.ok) {
     const tb = new Uint8Array(await tr.arrayBuffer());
     const thl = new DataView(tb.buffer).getUint32(4, true);
@@ -30551,23 +30569,41 @@ function facadeTex() {
   return t;
 }
 function stoneTex() {
+  const S = 256;
   const c = document.createElement("canvas");
-  c.width = c.height = 64;
+  c.width = c.height = S;
   const g = c.getContext("2d");
-  g.fillStyle = "#efe9dc";
-  g.fillRect(0, 0, 64, 64);
-  for (let i = 0; i < 1400; i++) {
-    const a = Math.random() * 0.06;
-    g.fillStyle = Math.random() > 0.5 ? `rgba(255,255,255,${a})` : `rgba(90,84,72,${a})`;
-    g.fillRect(Math.random() * 64, Math.random() * 64, 2, 2);
+  g.fillStyle = "#d9d2c2";
+  g.fillRect(0, 0, S, S);
+  const courses = 4, ch = S / courses, bw = ch * 2;
+  for (let r = 0; r < courses; r++) {
+    const y = r * ch, off = (r % 2) * 0.5;
+    for (let k = -1; k < S / bw + 1; k++) {
+      const x = k * bw + off * bw;
+      const t = 0.93 + Math.random() * 0.13;
+      const warm = 1 + (Math.random() - 0.5) * 0.06;
+      g.fillStyle = "rgb(" + Math.round(233 * t * warm) + "," + Math.round(225 * t) + "," + Math.round(206 * t / warm) + ")";
+      g.fillRect(x + 1, y + 1, bw - 2, ch - 2);
+      const grd = g.createLinearGradient(0, y, 0, y + ch);
+      grd.addColorStop(0, "rgba(255,255,255,0.12)");
+      grd.addColorStop(1, "rgba(88,78,62,0.12)");
+      g.fillStyle = grd;
+      g.fillRect(x + 1, y + 1, bw - 2, ch - 2);
+    }
+    g.fillStyle = "rgba(148,140,124,0.6)";
+    g.fillRect(0, y, S, 2);
+    for (let k = -1; k < S / bw + 1; k++) {
+      g.fillRect(k * bw + off * bw, y, 2, ch);
+    }
   }
-  g.fillStyle = "rgba(120,112,98,0.18)";
-  for (let y = 0; y < 64; y += 16) {
-    g.fillRect(0, y, 64, 1);
+  for (let i = 0; i < 9000; i++) {
+    const a = Math.random() * 0.05;
+    g.fillStyle = Math.random() > 0.5 ? "rgba(255,255,255," + a + ")" : "rgba(96,88,74," + a + ")";
+    g.fillRect(Math.random() * S, Math.random() * S, 1.5, 1.5);
   }
   const t = new CanvasTexture(c);
   t.wrapS = t.wrapT = RepeatWrapping;
-  t.anisotropy = 4;
+  t.anisotropy = 8;
   return t;
 }
 var facMat = new MeshLambertMaterial({ map: facadeTex(), color: 16777215, side: FrontSide, vertexColors: true });
@@ -30703,7 +30739,35 @@ var tiles = /* @__PURE__ */ new Map();
 var spawn = null;
 var loadedBuildings = 0;
 var wallMat = new MeshLambertMaterial({ map: stoneTex(), vertexColors: true, side: DoubleSide });
-var glassMat = new MeshPhongMaterial({ color: 5927302, shininess: 90, specular: 10466500, side: DoubleSide });
+function windowTex() {
+  const W = 96, H = 128;
+  const c = document.createElement("canvas");
+  c.width = W; c.height = H;
+  const g = c.getContext("2d");
+  const grd = g.createLinearGradient(0, 0, 0, H);
+  grd.addColorStop(0, "#54697c");
+  grd.addColorStop(0.55, "#3b4c5c");
+  grd.addColorStop(1, "#2b3742");
+  g.fillStyle = grd;
+  g.fillRect(0, 0, W, H);
+  const fw = 5;
+  g.fillStyle = "#c2bbab";
+  g.fillRect(0, 0, W, fw);
+  g.fillRect(0, H - fw, W, fw);
+  g.fillRect(0, 0, fw, H);
+  g.fillRect(W - fw, 0, fw, H);
+  g.fillRect(0, Math.round(H / 2) - 1, W, 3);
+  g.fillRect(Math.round(W / 2) - 1, 0, 3, H);
+  g.fillStyle = "rgba(0,0,0,0.25)";
+  g.fillRect(fw, fw, W - 2 * fw, 3);
+  g.fillRect(fw, fw, 3, H - 2 * fw);
+  g.fillStyle = "rgba(255,255,255,0.10)";
+  g.fillRect(fw, H - fw - 10, W - 2 * fw, 8);
+  const t = new CanvasTexture(c);
+  t.anisotropy = 4;
+  return t;
+}
+var glassMat = new MeshPhongMaterial({ map: windowTex(), color: 16777215, shininess: 90, specular: 10466500, side: DoubleSide });
 var sillMat = new MeshLambertMaterial({ color: 14736593, side: DoubleSide });
 var roofMat = new MeshLambertMaterial({ color: 9275257, side: DoubleSide });
 var greenMat = new MeshLambertMaterial({ color: 3494970 });
@@ -30754,7 +30818,24 @@ async function addPanels(key, group) {
     }
     return { P, N };
   };
-  const g1 = mk(nG), g2 = mk(nS), g3 = mk(nR);
+  const mkG = (n) => {
+    const P = new Float32Array(n * 3), N = new Float32Array(n * 3), U = new Float32Array(n * 2);
+    for (let i = 0; i < n; i++) {
+      P[i * 3] = dv.getInt16(o, true) / 50;
+      P[i * 3 + 1] = dv.getInt16(o + 2, true) / 50;
+      P[i * 3 + 2] = -dv.getInt16(o + 4, true) / 50;
+      o += 6;
+      N[i * 3] = dv.getInt8(o) / 127;
+      N[i * 3 + 1] = dv.getInt8(o + 1) / 127;
+      N[i * 3 + 2] = -dv.getInt8(o + 2) / 127;
+      o += 3;
+      U[i * 2] = dv.getUint16(o, true) / 256;
+      U[i * 2 + 1] = dv.getUint16(o + 2, true) / 256;
+      o += 4;
+    }
+    return { P, N, U };
+  };
+  const g1 = mkG(nG), g2 = mk(nS), g3 = mk(nR);
   const geo = (P, N, C, U) => {
     const g = new BufferGeometry();
     g.setAttribute("position", new BufferAttribute(P, 3));
@@ -30768,7 +30849,7 @@ async function addPanels(key, group) {
   m1.receiveShadow = true;
   group.add(m1);
   if (nG) {
-    const m2 = new Mesh(geo(g1.P, g1.N), glassMat);
+    const m2 = new Mesh(geo(g1.P, g1.N, null, g1.U), glassMat);
     m2.castShadow = false;
     m2.receiveShadow = true;
     group.add(m2);
