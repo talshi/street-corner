@@ -30457,7 +30457,7 @@ var WebGLRenderer = class {
 // osm-walker.mjs
 var status = document.getElementById("status");
 var PACK = "./jerusalem-pack.scp";
-var PANELS = "./jerusalem-panels.scp";
+var PANELS = ["./jerusalem-panels-a.scp", "./jerusalem-panels-b.scp"];
 async function range(url, start, len) {
   const r = await fetch(url, { headers: { Range: `bytes=${start}-${start + len - 1}` } });
   if (!r.ok && r.status !== 206) throw new Error("range " + r.status);
@@ -30466,9 +30466,14 @@ async function range(url, start, len) {
 var head = await range(PACK, 0, 8);
 var headerLen = new DataView(head.buffer).getUint32(4, true);
 var header = JSON.parse(new TextDecoder().decode(await range(PACK, 8, headerLen)));
-var pHead = await range(PANELS, 0, 8);
-var pHeaderLen = new DataView(pHead.buffer).getUint32(4, true);
-var pHeader = JSON.parse(new TextDecoder().decode(await range(PANELS, 8, pHeaderLen)));
+var pHeader = { tiles: {} }; var pBase = [];
+for (let pi = 0; pi < PANELS.length; pi++) {
+  const ph8 = await range(PANELS[pi], 0, 8);
+  const phl = new DataView(ph8.buffer).getUint32(4, true);
+  const ph = JSON.parse(new TextDecoder().decode(await range(PANELS[pi], 8, phl)));
+  pBase.push(8 + phl);
+  for (const pk in ph.tiles) pHeader.tiles[pk] = [pi, ph.tiles[pk][0], ph.tiles[pk][1]];
+}
 var OVR = {};
 try {
   const r = await fetch("./jerusalem-overrides.json", { cache: "no-store" });
@@ -30677,14 +30682,14 @@ var tiles = /* @__PURE__ */ new Map();
 var spawn = null;
 var loadedBuildings = 0;
 var wallMat = new MeshLambertMaterial({ map: stoneTex(), vertexColors: true, side: DoubleSide });
-var glassMat = new MeshPhongMaterial({ color: 3359053, shininess: 80, specular: 8361382, side: DoubleSide });
+var glassMat = new MeshPhongMaterial({ color: 5927302, shininess: 90, specular: 10466500, side: DoubleSide });
 var sillMat = new MeshLambertMaterial({ color: 14736593, side: DoubleSide });
 var roofMat = new MeshLambertMaterial({ color: 9275257 });
 var greenMat = new MeshLambertMaterial({ color: 3494970 });
 async function addPanels(key, group) {
   const ent = pHeader.tiles[key];
   if (!ent) return;
-  const raw = await range(PANELS, 8 + pHeaderLen + ent[0], ent[1]);
+  const raw = await range(PANELS[ent[0]], pBase[ent[0]] + ent[1], ent[2]);
   const buf = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());
   const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
   let o = 0;
