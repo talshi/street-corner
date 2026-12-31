@@ -30456,7 +30456,7 @@ var WebGLRenderer = class {
 
 // osm-walker.mjs
 var status = document.getElementById("status");
-var ASSET_V = "?v=5";
+var ASSET_V = "?v=6";
 var PACK = "./jerusalem-pack.scp" + ASSET_V;
 var PANELS = ["./jerusalem-panels-1.scp" + ASSET_V, "./jerusalem-panels-2.scp" + ASSET_V, "./jerusalem-panels-e.scp" + ASSET_V, "./jerusalem-panels-f.scp" + ASSET_V];
 async function range(url, start, len, tries) {
@@ -30947,7 +30947,10 @@ async function buildTile(key) {
       g.setAttribute("color", new BufferAttribute(col, 3));
       const m = new Mesh(g, facMat);
       m.rotation.x = -Math.PI / 2;
-      m.position.set(ox, heightAt(ox, -oy), -oy);
+      let bmin = Infinity;
+      for (const q of b.p) bmin = Math.min(bmin, heightAt(ox + q[0], -(oy + q[1])));
+      if (!isFinite(bmin)) bmin = heightAt(ox, -oy);
+      m.position.set(ox, bmin, -oy);
       m.castShadow = true;
       m.receiveShadow = true;
       group.add(m);
