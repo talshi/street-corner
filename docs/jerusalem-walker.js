@@ -30456,7 +30456,7 @@ var WebGLRenderer = class {
 
 // osm-walker.mjs
 var status = document.getElementById("status");
-var ASSET_V = "?v=4";
+var ASSET_V = "?v=5";
 var PACK = "./jerusalem-pack.scp" + ASSET_V;
 var PANELS = ["./jerusalem-panels-1.scp" + ASSET_V, "./jerusalem-panels-2.scp" + ASSET_V, "./jerusalem-panels-e.scp" + ASSET_V, "./jerusalem-panels-f.scp" + ASSET_V];
 async function range(url, start, len, tries) {
@@ -30713,6 +30713,7 @@ var walkTex = groundTex("walk");
 var roadMat = new MeshLambertMaterial({ map: roadTex, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
 var walkMat = new MeshLambertMaterial({ map: walkTex, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
 var kerbMat = new MeshLambertMaterial({ color: 13355199, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -1.5, polygonOffsetUnits: -1.5 });
+var markMat = new MeshLambertMaterial({ color: 14211262, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
 var player = { x: 0, z: 0, yaw: 0, pitch: 0 };
 var buildings = [];
 var segs = [];
@@ -30896,7 +30897,7 @@ async function buildTile(key) {
   const _pt = tileKeyAt(player.x, player.z).split(",").map(Number);
   const usePanels = !!pHeader.tiles[key] && Math.abs(tx - _pt[0]) <= FACADE_TILES && Math.abs(ty - _pt[1]) <= FACADE_TILES;
   const tsegs = [], tpolys = [], facBld = [];
-  const ROADQ = [], WALKQ = [], ROADUV = [], WALKUV = [];
+  const ROADQ = [], WALKQ = [], ROADUV = [], WALKUV = [], MARKQ = [];
   const inTile = (x, z) => Math.abs(x - ox) <= 128.5 && Math.abs(z + oy) <= 128.5;
   for (const a of blob.a) {
     const sh = new Shape(a.p.map(([x, y]) => new Vector2(x, y)));
@@ -30975,8 +30976,41 @@ async function buildTile(key) {
       };
       add(WALKQ, w + 6, 0.06, 3);
       add(ROADQ, w, 0.1, 4);
+      if (w >= 7.5) {
+        const put = (off, segLen, segGap, wd) => {
+          const hw = wd / 2;
+          let t = 1.6;
+          while (t < L - 0.8) {
+            const t2 = Math.min(L, t + segLen);
+            const ax = px1 + (px2 - px1) * (t / L), az = pz1 + (pz2 - pz1) * (t / L);
+            const bx = px1 + (px2 - px1) * (t2 / L), bz = pz1 + (pz2 - pz1) * (t2 / L);
+            const P = [[ax + nx * (off + hw), az + nz * (off + hw)], [ax + nx * (off - hw), az + nz * (off - hw)], [bx + nx * (off - hw), bz + nz * (off - hw)], [bx + nx * (off + hw), bz + nz * (off + hw)]];
+            const A = [P[0][0], heightAt(P[0][0], P[0][1]) + 0.13, P[0][1]];
+            const B = [P[1][0], heightAt(P[1][0], P[1][1]) + 0.13, P[1][1]];
+            const C = [P[2][0], heightAt(P[2][0], P[2][1]) + 0.13, P[2][1]];
+            const D = [P[3][0], heightAt(P[3][0], P[3][1]) + 0.13, P[3][1]];
+            MARKQ.push(...A, ...B, ...C, ...A, ...C, ...D);
+            t += segLen + segGap;
+          }
+        };
+        if (w >= 8.5) put(0, 3, 5, 0.15);
+        if (w >= 9.5) {
+          put(-w / 4, 2.4, 4.6, 0.13);
+          put(w / 4, 2.4, 4.6, 0.13);
+        }
+      }
       if (!spawn && r.c <= 6 && L > 12) spawn = { x: ox + x1, z: -(oy + y1) };
     }
+  }
+  window.__markN = (window.__markN || 0) + MARKQ.length / 3;
+  if (MARKQ.length) {
+    const mg = new BufferGeometry();
+    mg.setAttribute("position", new Float32BufferAttribute(MARKQ, 3));
+    mg.computeVertexNormals();
+    const mm = new Mesh(mg, markMat);
+    mm.renderOrder = 2;
+    mm.receiveShadow = true;
+    group.add(mm);
   }
   for (const [arr, mat, uv] of [[ROADQ, roadMat, ROADUV], [WALKQ, walkMat, WALKUV]]) {
     if (!arr.length) continue;
