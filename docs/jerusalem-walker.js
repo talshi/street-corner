@@ -30456,7 +30456,7 @@ var WebGLRenderer = class {
 
 // osm-walker.mjs
 var status = document.getElementById("status");
-var ASSET_V = "?v=19";
+var ASSET_V = "?v=20";
 var PACK = "./jerusalem-pack.scp" + ASSET_V;
 var PANELS = ["./jerusalem-panels-1.scp" + ASSET_V, "./jerusalem-panels-2.scp" + ASSET_V, "./jerusalem-panels-e.scp" + ASSET_V, "./jerusalem-panels-f.scp" + ASSET_V];
 async function range(url, start, len, tries) {
@@ -31359,43 +31359,71 @@ async function buildTile(key) {
       t = Math.max(0, Math.min(1, t));
       return Math.hypot(px - (o.x1 + dx * t), pz - (o.z1 + dz * t));
     };
-    const TQ = [], TUV = [], TP = [];
-    for (const s of tsegs) {
-      if (s.w < 6) continue;
-      const dx = s.x2 - s.x1, dz = s.z2 - s.z1, L = Math.hypot(dx, dz);
+    const TP = [], TP3 = [], TN3 = [], TC3 = [], TI = [];
+    for (const s2 of tsegs) {
+      if (s2.w < 6) continue;
+      const dx = s2.x2 - s2.x1, dz = s2.z2 - s2.z1, L = Math.hypot(dx, dz);
       if (L < 16) continue;
       const ux = dx / L, uz = dz / L, nx = -uz, nz = ux;
       let side = 1;
       for (let t = 9; t < L - 9; t += 13, side = -side) {
-        const off = side * (s.w / 2 + 2.6);
-        const cx = s.x1 + ux * t + nx * off, cz = s.z1 + uz * t + nz * off;
+        const off = side * (s2.w / 2 + 2.6);
+        const cx = s2.x1 + ux * t + nx * off, cz = s2.z1 + uz * t + nz * off;
         let bad = false;
-        for (const o of tsegs) if (o !== s && segD(cx, cz, o) < o.w / 2 + 1.4) { bad = true; break; }
+        for (const o of tsegs) if (o !== s2 && segD(cx, cz, o) < o.w / 2 + 1.4) { bad = true; break; }
         if (!bad) for (const poly of tpolys) if (inPoly(cx, cz, poly)) { bad = true; break; }
         if (bad) continue;
         const y = heightAt(cx, cz);
         TP.push([cx, cz]);
-        const h = 6.0 + Math.abs(Math.sin(cx * 0.37 + cz * 0.21)) * 3.2;
+        const h = 6 + Math.abs(Math.sin(cx * 0.37 + cz * 0.21)) * 3.2;
         const wd = h * 0.66;
-        for (const ax of [[ux, uz], [-uz, ux]]) {
-          const hw = wd / 2;
-          const p0 = [cx - ax[0] * hw, y, cz - ax[1] * hw], p1 = [cx + ax[0] * hw, y, cz + ax[1] * hw];
-          const p2 = [cx + ax[0] * hw, y + h, cz + ax[1] * hw], p3 = [cx - ax[0] * hw, y + h, cz - ax[1] * hw];
-          TQ.push(...p0, ...p1, ...p2, ...p0, ...p2, ...p3);
-          TUV.push(0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1);
+        const trunkH = h * 0.44, tr = Math.max(0.09, h * 0.026);
+        const seg = 5, b0 = TP3.length / 3;
+        for (let k = 0; k <= seg; k++) {
+          const a2 = k / seg * Math.PI * 2, ca = Math.cos(a2), sa = Math.sin(a2);
+          for (const yy of [0, trunkH]) {
+            TP3.push(cx + ca * tr, y + yy, cz + sa * tr);
+            TN3.push(ca, 0, sa);
+            TC3.push(0.30, 0.23, 0.16);
+          }
         }
+        for (let k = 0; k < seg; k++) {
+          const p0 = b0 + k * 2, p1 = b0 + (k + 1) * 2;
+          TI.push(p0, p0 + 1, p1, p1, p0 + 1, p1 + 1);
+        }
+        const blob = (bx, by, bz, rx, ry, rz, shade) => {
+          const S = 6, R2 = 4, s0 = TP3.length / 3;
+          for (let i = 0; i <= R2; i++) {
+            const phi = i / R2 * Math.PI, sy = Math.cos(phi), sr = Math.sin(phi);
+            for (let j = 0; j <= S; j++) {
+              const th = j / S * Math.PI * 2;
+              const mx = sr * Math.cos(th), my = sy, mz = sr * Math.sin(th);
+              TP3.push(bx + mx * rx, by + my * ry, bz + mz * rz);
+              TN3.push(mx, my, mz);
+              const sh = shade * (0.6 + 0.4 * Math.max(0, my));
+              TC3.push(0.12 * sh, 0.31 * sh, 0.11 * sh);
+            }
+          }
+          for (let i = 0; i < R2; i++) for (let j = 0; j < S; j++) {
+            const a2 = s0 + i * (S + 1) + j, b2 = a2 + 1, c2 = a2 + S + 1, d2 = c2 + 1;
+            TI.push(a2, c2, b2, b2, c2, d2);
+          }
+        };
+        blob(cx, y + h * 0.62, cz, wd * 0.58, h * 0.30, wd * 0.58, 1);
+        blob(cx + wd * 0.2, y + h * 0.82, cz - wd * 0.14, wd * 0.36, h * 0.19, wd * 0.36, 1.12);
       }
     }
-    if (TQ.length) {
+    if (TI.length) {
       const tg2 = new BufferGeometry();
-      tg2.setAttribute("position", new Float32BufferAttribute(TQ, 3));
-      tg2.setAttribute("uv", new Float32BufferAttribute(TUV, 2));
-      tg2.computeVertexNormals();
-      const tm2 = new Mesh(tg2, treeMat);
+      tg2.setAttribute("position", new Float32BufferAttribute(TP3, 3));
+      tg2.setAttribute("normal", new Float32BufferAttribute(TN3, 3));
+      tg2.setAttribute("color", new Float32BufferAttribute(TC3, 3));
+      tg2.setIndex(TI);
+      const tm2 = new Mesh(tg2, new MeshLambertMaterial({ vertexColors: true }));
       tm2.receiveShadow = false;
       tm2.castShadow = true;
       group.add(tm2);
-      window.__treeN = (window.__treeN || 0) + TQ.length / 18;
+      window.__treeN = (window.__treeN || 0) + TP.length;
     }
     {
       const LQ = [], LUV = [], BQ = [], BUV = [];
