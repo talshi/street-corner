@@ -30456,7 +30456,7 @@ var WebGLRenderer = class {
 
 // osm-walker.mjs
 var status = document.getElementById("status");
-var ASSET_V = "?v=17";
+var ASSET_V = "?v=18";
 var PACK = "./jerusalem-pack.scp" + ASSET_V;
 var PANELS = ["./jerusalem-panels-1.scp" + ASSET_V, "./jerusalem-panels-2.scp" + ASSET_V, "./jerusalem-panels-e.scp" + ASSET_V, "./jerusalem-panels-f.scp" + ASSET_V];
 async function range(url, start, len, tries) {
@@ -30796,6 +30796,7 @@ var OY0 = Math.round(_sy / _keys.length);
 var TILE = 256;
 var VIEW_TILES = 3;
 var FACADE_TILES = 1;
+var BALCONIES = false;
 var tiles = /* @__PURE__ */ new Map();
 var spawn = null;
 var loadedBuildings = 0;
@@ -30945,6 +30946,54 @@ function reindex() {
   loadedBuildings = buildings.length;
   status.textContent = `\u05DE\u05E8\u05DB\u05D6 \u05D4\u05E2\u05D9\u05E8 \xB7 ${loadedBuildings} \u05DE\u05D1\u05E0\u05D9\u05DD \xB7 ${segs.length} \u05DE\u05E7\u05D8\u05E2\u05D9 \u05E8\u05D7\u05D5\u05D1` + (ovCount ? ` \xB7 ${ovCount} \u05D0\u05EA\u05E8\u05D9\u05DD \u05D9\u05D3\u05E0\u05D9\u05D9\u05DD` : "");
 }
+function buildBalconies(group, BALC) {
+  if (!BALC.length) return;
+  const BP = [], BN = [], BC = [];
+  const tri = (a, b2, c3, nx, ny, nz, col) => {
+    for (const q of [a, b2, c3]) {
+      BP.push(q[0], q[1], q[2]);
+      BN.push(nx, ny, nz);
+      BC.push(col[0], col[1], col[2]);
+    }
+  };
+  const quad = (a, b2, c3, d, nx, ny, nz, col) => {
+    tri(a, b2, c3, nx, ny, nz, col);
+    tri(a, c3, d, nx, ny, nz, col);
+  };
+  for (const bb of BALC) {
+    const ca = Math.cos(bb.yaw), sa = Math.sin(bb.yaw);
+    const wx = (lx, lz) => bb.x + lx * ca + lz * sa;
+    const wz = (lx, lz) => bb.z - lx * sa + lz * ca;
+    const V = (x, y, z) => [wx(x, z), bb.y + y, wz(x, z)];
+    const NN = (nx, ny, nz) => [nx * ca + nz * sa, ny, -nx * sa + nz * ca];
+    const box = (cx2, cy2, cz2, sx, sy, sz, col) => {
+      const x0 = cx2 - sx / 2, x1 = cx2 + sx / 2, y0 = cy2 - sy / 2, y1 = cy2 + sy / 2, z0 = cz2 - sz / 2, z1 = cz2 + sz / 2;
+      let n;
+      n = NN(0, 0, 1); quad(V(x0, y0, z1), V(x1, y0, z1), V(x1, y1, z1), V(x0, y1, z1), n[0], n[1], n[2], col);
+      n = NN(0, 0, -1); quad(V(x1, y0, z0), V(x0, y0, z0), V(x0, y1, z0), V(x1, y1, z0), n[0], n[1], n[2], col);
+      n = NN(1, 0, 0); quad(V(x1, y0, z1), V(x1, y0, z0), V(x1, y1, z0), V(x1, y1, z1), n[0], n[1], n[2], col);
+      n = NN(-1, 0, 0); quad(V(x0, y0, z0), V(x0, y0, z1), V(x0, y1, z1), V(x0, y1, z0), n[0], n[1], n[2], col);
+      n = NN(0, 1, 0); quad(V(x0, y1, z1), V(x1, y1, z1), V(x1, y1, z0), V(x0, y1, z0), n[0], n[1], n[2], col);
+      n = NN(0, -1, 0); quad(V(x0, y0, z0), V(x1, y0, z0), V(x1, y0, z1), V(x0, y0, z1), n[0], n[1], n[2], col);
+    };
+    const w = bb.w, d = bb.d, ph = 0.95;
+    const stone = bb.tone, rail = [bb.tone[0] * 1.02, bb.tone[1] * 1.02, bb.tone[2] * 1.02];
+    box(0, -0.11, d / 2, w, 0.22, d, stone);
+    box(0, 0.34, d - 0.05, w, ph, 0.09, rail);
+    box(-w / 2 + 0.045, 0.34, d / 2, 0.09, ph, d, rail);
+    box(w / 2 - 0.045, 0.34, d / 2, 0.09, ph, d, rail);
+  }
+  const bg = new BufferGeometry();
+  bg.setAttribute("position", new Float32BufferAttribute(BP, 3));
+  bg.setAttribute("normal", new Float32BufferAttribute(BN, 3));
+  bg.setAttribute("color", new Float32BufferAttribute(BC, 3));
+  const bm = new Mesh(bg, new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }));
+  bm.castShadow = true;
+  bm.receiveShadow = true;
+  group.add(bm);
+  window.__balcN = (window.__balcN || 0) + BALC.length;
+}
+
 function buildHeaters(group, HEAT, roofMesh, ox, oy) {
   if (HEAT.length) {
     const HP = [], HN = [], HC2 = [];
@@ -31042,7 +31091,7 @@ async function buildTile(key) {
   scene.add(group);
   const _pt = tileKeyAt(player.x, player.z).split(",").map(Number);
   const usePanels = !!pHeader.tiles[key] && Math.abs(tx - _pt[0]) <= FACADE_TILES && Math.abs(ty - _pt[1]) <= FACADE_TILES;
-  const tsegs = [], tpolys = [], facBld = [], HEAT = [];
+  const tsegs = [], tpolys = [], facBld = [], HEAT = [], BALC = [];
   const ROADQ = [], WALKQ = [], ROADUV = [], WALKUV = [], MARKQ = [];
   const inTile = (x, z) => Math.abs(x - ox) <= 128.5 && Math.abs(z + oy) <= 128.5;
   for (const a of blob.a) {
@@ -31100,6 +31149,40 @@ async function buildTile(key) {
       m.castShadow = true;
       m.receiveShadow = true;
       group.add(m);
+      if (BALCONIES && h >= 9) {
+        const inPts = (px, pz) => {
+          let c2 = false;
+          for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+            const xi = pts[i][0], zi = pts[i][1], xj = pts[j][0], zj = pts[j][1];
+            if ((zi > pz) !== (zj > pz) && px < (xj - xi) * (pz - zi) / (zj - zi) + xi) c2 = !c2;
+          }
+          return c2;
+        };
+        const floors = Math.max(1, Math.floor(h / 3) - 1);
+        const bseed = Math.abs(Math.sin(bx0 * 1.13 + bz0 * 0.57) * 24634.6345) % 1;
+        let placed = 0;
+        for (let ei = 0; ei < pts.length && placed < 9; ei++) {
+          const a = pts[ei], b2 = pts[(ei + 1) % pts.length];
+          const ex = b2[0] - a[0], ez = b2[1] - a[1], el = Math.hypot(ex, ez);
+          if (el < 6.5 || el > 48) continue;
+          if ((ei * 0.37 + bseed) % 1 > 0.8) continue;
+          const mx2 = (a[0] + b2[0]) / 2, mz2 = (a[1] + b2[1]) / 2;
+          let nx = -ez / el, nz = ex / el, yawE = Math.atan2(-ez, ex);
+          if (inPts(mx2 + nx * 0.9, mz2 + nz * 0.9)) { nx = -nx; nz = -nz; yawE += Math.PI; }
+          const per = Math.max(1, Math.min(3, Math.floor(el / 9)));
+          const w2 = Math.min(3.4, el / per - 0.9);
+          if (w2 < 1.8) continue;
+          for (let fi = 1; fi <= floors && placed < 9; fi++) {
+            if ((fi + ei + Math.round(bseed * 7)) % 3 === 2) continue;
+            for (let k = 0; k < per && placed < 9; k++) {
+              const t2 = (k + 0.5) / per;
+              const ox2 = a[0] + ex * t2 + nx * 0.02, oz2 = a[1] + ez * t2 + nz * 0.02;
+              BALC.push({ x: ox2, z: oz2, y: bmin + fi * 3 + 0.05, yaw: yawE, w: w2, d: 1.15, tone });
+              placed++;
+            }
+          }
+        }
+      }
     }
     tpolys.push(pts);
     if (h > 7 && area2 > 170) {
@@ -31152,6 +31235,7 @@ async function buildTile(key) {
       }
     }
   }
+  buildBalconies(group, BALC);
   for (const r of blob.r) {
     const w = r.c <= 2 ? 14 : r.c <= 4 ? 10 : r.c <= 6 ? 8 : r.c <= 8 ? 3 : 5;
     for (let i = 1; i < r.p.length; i++) {
@@ -31520,9 +31604,15 @@ var bikeWheels = [];
   const bodyMat = new MeshLambertMaterial({ color: 9380896 });
   const darkMat = new MeshLambertMaterial({ color: 1710618 });
   const trimMat = new MeshLambertMaterial({ color: 10133670 });
-  const tank = new Mesh(new BoxGeometry(0.54, 0.38, 1.02), bodyMat);
-  tank.position.set(0, 0.86, 0.02);
-  const seat = new Mesh(new BoxGeometry(0.44, 0.18, 0.74), darkMat);
+  const ell = (sx, sy, sz, mat, seg) => {
+    const m = new Mesh(new SphereGeometry(1, seg || 18, 12), mat);
+    m.scale.set(sx, sy, sz);
+    return m;
+  };
+  const tank = ell(0.28, 0.21, 0.52, bodyMat);
+  tank.position.set(0, 0.88, 0.06);
+  tank.rotation.x = -0.08;
+  const seat = ell(0.22, 0.075, 0.37, darkMat);
   seat.position.set(0, 1.02, -0.42);
   const frame2 = new Mesh(new BoxGeometry(0.3, 0.46, 1.5), darkMat);
   frame2.position.set(0, 0.62, 0);
@@ -31559,31 +31649,35 @@ var bikeWheels = [];
   rear.position.set(0, 0.33, -0.74);
   const tail = new Mesh(new BoxGeometry(0.16, 0.09, 0.06), new MeshLambertMaterial({ color: 12331008 }));
   tail.position.set(0, 0.86, -0.86);
-  const fender = new Mesh(new BoxGeometry(0.4, 0.1, 0.5), bodyMat);
-  fender.position.set(0, 0.72, -0.62);
+  const fender = ell(0.2, 0.07, 0.28, bodyMat);
+  fender.position.set(0, 0.74, -0.66);
+  const frame3 = new Mesh(new BoxGeometry(0.22, 0.3, 1.1), darkMat);
+  frame3.position.set(0, 0.58, -0.05);
   const riderMat = new MeshLambertMaterial({ color: 2240314 });
   const helmetMat = new MeshLambertMaterial({ color: 2894892 });
-  const torso = new Mesh(new BoxGeometry(0.46, 0.62, 0.32), riderMat);
-  torso.position.set(0, 1.34, -0.16);
-  torso.rotation.x = -0.28;
-  const head = new Mesh(new BoxGeometry(0.26, 0.28, 0.28), helmetMat);
-  head.position.set(0, 1.76, -0.02);
-  const armL = new Mesh(new BoxGeometry(0.12, 0.12, 0.62), riderMat);
-  armL.position.set(-0.26, 1.42, 0.28);
-  armL.rotation.x = 0.5;
+  const torso = ell(0.23, 0.31, 0.17, riderMat);
+  torso.position.set(0, 1.36, -0.16);
+  torso.rotation.x = -0.3;
+  const hips = ell(0.19, 0.13, 0.16, riderMat);
+  hips.position.set(0, 1.06, -0.26);
+  const head = ell(0.145, 0.155, 0.155, helmetMat, 16);
+  head.position.set(0, 1.78, -0.02);
+  const armL = ell(0.062, 0.062, 0.31, riderMat, 12);
+  armL.position.set(-0.24, 1.44, 0.28);
+  armL.rotation.x = 0.55;
   const armR = armL.clone();
-  armR.position.x = 0.26;
-  const thighL = new Mesh(new BoxGeometry(0.16, 0.18, 0.5), riderMat);
-  thighL.position.set(-0.19, 1.02, -0.18);
+  armR.position.x = 0.24;
+  const thighL = ell(0.085, 0.1, 0.25, riderMat, 12);
+  thighL.position.set(-0.18, 1.02, -0.16);
   const thighR = thighL.clone();
-  thighR.position.x = 0.19;
-  const shinL = new Mesh(new BoxGeometry(0.13, 0.46, 0.15), riderMat);
-  shinL.position.set(-0.2, 0.72, 0.02);
-  shinL.rotation.x = 0.32;
+  thighR.position.x = 0.18;
+  const shinL = ell(0.07, 0.24, 0.08, riderMat, 12);
+  shinL.position.set(-0.2, 0.74, 0.02);
+  shinL.rotation.x = 0.3;
   const shinR = shinL.clone();
   shinR.position.x = 0.2;
   for (const part of [tank, seat, frame2, bar, fork, w1, w2, lamp, rear, tail, fender]) part.castShadow = true;
-  bike.add(tank, seat, frame2, bar, fork, w1, w2, lamp, rear, tail, fender, torso, head, armL, armR, thighL, thighR, shinL, shinR);
+  bike.add(tank, seat, frame2, frame3, bar, fork, w1, w2, lamp, rear, tail, fender, torso, hips, head, armL, armR, thighL, thighR, shinL, shinR);
   bikeWheels.push(w1, w2);
   bike.visible = false;
   scene.add(bike);
