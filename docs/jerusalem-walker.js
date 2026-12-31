@@ -30456,7 +30456,7 @@ var WebGLRenderer = class {
 
 // osm-walker.mjs
 var status = document.getElementById("status");
-var ASSET_V = "?v=18";
+var ASSET_V = "?v=19";
 var PACK = "./jerusalem-pack.scp" + ASSET_V;
 var PANELS = ["./jerusalem-panels-1.scp" + ASSET_V, "./jerusalem-panels-2.scp" + ASSET_V, "./jerusalem-panels-e.scp" + ASSET_V, "./jerusalem-panels-f.scp" + ASSET_V];
 async function range(url, start, len, tries) {
@@ -31616,9 +31616,16 @@ var bikeWheels = [];
   seat.position.set(0, 1.02, -0.42);
   const frame2 = new Mesh(new BoxGeometry(0.3, 0.46, 1.5), darkMat);
   frame2.position.set(0, 0.62, 0);
-  const bar = new Mesh(new BoxGeometry(0.7, 0.08, 0.08), trimMat);
-  bar.position.set(0, 1.14, 0.62);
-  const fork = new Mesh(new BoxGeometry(0.1, 0.62, 0.1), trimMat);
+  const bar = ell(0.34, 0.035, 0.035, trimMat, 12);
+  bar.position.set(0, 1.16, 0.6);
+  const gripL = ell(0.055, 0.045, 0.045, darkMat, 10);
+  gripL.position.set(-0.3, 1.16, 0.6);
+  const gripR = gripL.clone();
+  gripR.position.x = 0.3;
+  const stem = ell(0.035, 0.16, 0.035, trimMat, 10);
+  stem.position.set(0, 1.02, 0.66);
+  stem.rotation.x = -0.22;
+  const fork = ell(0.045, 0.33, 0.045, trimMat, 10);
   fork.position.set(0, 0.66, 0.78);
   fork.rotation.x = -0.32;
   const wheelG = (function (r, w, n) {
@@ -31662,11 +31669,16 @@ var bikeWheels = [];
   hips.position.set(0, 1.06, -0.26);
   const head = ell(0.145, 0.155, 0.155, helmetMat, 16);
   head.position.set(0, 1.78, -0.02);
-  const armL = ell(0.062, 0.062, 0.31, riderMat, 12);
-  armL.position.set(-0.24, 1.44, 0.28);
-  armL.rotation.x = 0.55;
-  const armR = armL.clone();
-  armR.position.x = 0.24;
+  const limb = (from, to, r, mat) => {
+    const dx = to[0] - from[0], dy = to[1] - from[1], dz = to[2] - from[2];
+    const m = ell(r, r, Math.hypot(dx, dy, dz) / 2, mat, 12);
+    m.position.set((from[0] + to[0]) / 2, (from[1] + to[1]) / 2, (from[2] + to[2]) / 2);
+    const q = new Vector3(dx, dy, dz).normalize();
+    m.quaternion.setFromUnitVectors(new Vector3(0, 0, 1), q);
+    return m;
+  };
+  const armL = limb([-0.19, 1.5, -0.06], [-0.3, 1.17, 0.58], 0.062, riderMat);
+  const armR = limb([0.19, 1.5, -0.06], [0.3, 1.17, 0.58], 0.062, riderMat);
   const thighL = ell(0.085, 0.1, 0.25, riderMat, 12);
   thighL.position.set(-0.18, 1.02, -0.16);
   const thighR = thighL.clone();
@@ -31677,7 +31689,7 @@ var bikeWheels = [];
   const shinR = shinL.clone();
   shinR.position.x = 0.2;
   for (const part of [tank, seat, frame2, bar, fork, w1, w2, lamp, rear, tail, fender]) part.castShadow = true;
-  bike.add(tank, seat, frame2, frame3, bar, fork, w1, w2, lamp, rear, tail, fender, torso, hips, head, armL, armR, thighL, thighR, shinL, shinR);
+  bike.add(tank, seat, frame2, frame3, bar, gripL, gripR, stem, fork, w1, w2, lamp, rear, tail, fender, torso, hips, head, armL, armR, thighL, thighR, shinL, shinR);
   bikeWheels.push(w1, w2);
   bike.visible = false;
   scene.add(bike);
