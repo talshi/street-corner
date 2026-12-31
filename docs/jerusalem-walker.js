@@ -30456,7 +30456,7 @@ var WebGLRenderer = class {
 
 // osm-walker.mjs
 var status = document.getElementById("status");
-var ASSET_V = "?v=7";
+var ASSET_V = "?v=8";
 var PACK = "./jerusalem-pack.scp" + ASSET_V;
 var PANELS = ["./jerusalem-panels-1.scp" + ASSET_V, "./jerusalem-panels-2.scp" + ASSET_V, "./jerusalem-panels-e.scp" + ASSET_V, "./jerusalem-panels-f.scp" + ASSET_V];
 async function range(url, start, len, tries) {
@@ -30967,18 +30967,28 @@ async function buildTile(key) {
       const ux = dx / L, uz = -dy / L;
       const nx = -uz, nz = ux;
       const px1 = ox + x1, pz1 = -(oy + y1), px2 = ox + x2, pz2 = -(oy + y2);
-      const add = (arr, ww, y0, tile) => {
+      const add = (arr, ww, y0, tile, off) => {
         const UVQ = arr === WALKQ ? WALKUV : ROADUV;
         const hw = ww / 2;
+        const o0 = off || 0;
         const q = (X, Z) => [X / tile, Z / tile];
-        const q1 = [px1 + nx * hw, pz1 + nz * hw], q2 = [px1 - nx * hw, pz1 - nz * hw], q3 = [px2 - nx * hw, pz2 - nz * hw], q4 = [px2 + nx * hw, pz2 + nz * hw];
-        const a1 = [q1[0], heightAt(q1[0], q1[1]) + y0, q1[1]], a2 = [q2[0], heightAt(q2[0], q2[1]) + y0, q2[1]], b2 = [q3[0], heightAt(q3[0], q3[1]) + y0, q3[1]], b1 = [q4[0], heightAt(q4[0], q4[1]) + y0, q4[1]];
-        arr.push(...a1, ...a2, ...b2, ...a1, ...b2, ...b1);
-        const u1 = q(a1[0], a1[2]), u2 = q(a2[0], a2[2]), v2 = q(b2[0], b2[2]), v1 = q(b1[0], b1[2]);
-        UVQ.push(...u1, ...u2, ...v2, ...u1, ...v2, ...v1);
+        const nsub = Math.max(1, Math.ceil(L / 9));
+        for (let k2 = 0; k2 < nsub; k2++) {
+          const ta = k2 / nsub, tb = (k2 + 1) / nsub;
+          const ax = px1 + (px2 - px1) * ta + nx * o0, az = pz1 + (pz2 - pz1) * ta + nz * o0;
+          const bx = px1 + (px2 - px1) * tb + nx * o0, bz = pz1 + (pz2 - pz1) * tb + nz * o0;
+          const x1r = ax + nx * hw, z1r = az + nz * hw, x2r = ax - nx * hw, z2r = az - nz * hw;
+          const x3r = bx - nx * hw, z3r = bz - nz * hw, x4r = bx + nx * hw, z4r = bz + nz * hw;
+          const a1 = [x1r, heightAt(x1r, z1r) + y0, z1r], a2 = [x2r, heightAt(x2r, z2r) + y0, z2r];
+          const b2 = [x3r, heightAt(x3r, z3r) + y0, z3r], b1 = [x4r, heightAt(x4r, z4r) + y0, z4r];
+          arr.push(...a1, ...a2, ...b2, ...a1, ...b2, ...b1);
+          const u1 = q(a1[0], a1[2]), u2 = q(a2[0], a2[2]), v2 = q(b2[0], b2[2]), v1 = q(b1[0], b1[2]);
+          UVQ.push(...u1, ...u2, ...v2, ...u1, ...v2, ...v1);
+        }
       };
-      add(WALKQ, w + 6, 0.06, 3);
-      add(ROADQ, w, 0.1, 4);
+      add(WALKQ, 3.2, 0.06, 3, w / 2 + 1.6);
+      add(WALKQ, 3.2, 0.06, 3, -(w / 2 + 1.6));
+      add(ROADQ, w, 0.1, 4, 0);
       if (!spawn && r.c <= 6 && L > 12) spawn = { x: ox + x1, z: -(oy + y1) };
     }
   }
