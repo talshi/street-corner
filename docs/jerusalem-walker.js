@@ -30456,7 +30456,7 @@ var WebGLRenderer = class {
 
 // osm-walker.mjs
 var status = document.getElementById("status");
-var ASSET_V = "?v=8";
+var ASSET_V = "?v=9";
 var PACK = "./jerusalem-pack.scp" + ASSET_V;
 var PANELS = ["./jerusalem-panels-1.scp" + ASSET_V, "./jerusalem-panels-2.scp" + ASSET_V, "./jerusalem-panels-e.scp" + ASSET_V, "./jerusalem-panels-f.scp" + ASSET_V];
 async function range(url, start, len, tries) {
@@ -30710,6 +30710,37 @@ function groundTex(kind) {
 }
 var roadTex = groundTex("road");
 var walkTex = groundTex("walk");
+function treeTex() {
+  const W = 64, H2 = 96, c = document.createElement("canvas");
+  c.width = W; c.height = H2;
+  const x = c.getContext("2d");
+  x.clearRect(0, 0, W, H2);
+  x.fillStyle = "#5d4a33";
+  x.fillRect(W / 2 - 3, 58, 6, H2 - 58);
+  x.fillStyle = "#4a3a28";
+  x.fillRect(W / 2 + 1, 58, 2, H2 - 58);
+  const blobs = [[32, 34, 25], [19, 44, 17], [45, 43, 18], [27, 22, 16], [41, 24, 15]];
+  const cols = ["#3d6b31", "#477a38", "#315a27", "#527f3c"];
+  for (let i = 0; i < blobs.length; i++) {
+    const b = blobs[i];
+    x.fillStyle = cols[i % cols.length];
+    x.beginPath();
+    x.arc(b[0], b[1], b[2], 0, Math.PI * 2);
+    x.fill();
+  }
+  for (let i = 0; i < 220; i++) {
+    const a = Math.random() * Math.PI * 2, r = Math.random() * 27;
+    const px = 32 + Math.cos(a) * r, py = 33 + Math.sin(a) * r * 0.9;
+    if (py > 58) continue;
+    x.fillStyle = Math.random() > 0.5 ? "rgba(150,190,110,0.30)" : "rgba(20,50,15,0.28)";
+    x.fillRect(px, py, 2, 2);
+  }
+  const t = new CanvasTexture(c);
+  t.colorSpace = SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+var treeMat = new MeshLambertMaterial({ map: treeTex(), transparent: true, alphaTest: 0.45, side: DoubleSide });
 var roadMat = new MeshLambertMaterial({ map: roadTex, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
 var walkMat = new MeshLambertMaterial({ map: walkTex, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
 var kerbMat = new MeshLambertMaterial({ color: 13355199, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -1.5, polygonOffsetUnits: -1.5 });
@@ -31063,6 +31094,58 @@ async function buildTile(key) {
         if (jStart && t0 + 3.6 < t1) bar(t0 + 2.0);
         if (jEnd && t1 - 3.6 > t0) bar(t1 - 2.0);
       }
+    }
+  }
+  {
+    const inPoly = (px, pz, poly) => {
+      let inside = false;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const xi = poly[i][0], zi = poly[i][1], xj = poly[j][0], zj = poly[j][1];
+        if (((zi > pz) !== (zj > pz)) && (px < (xj - xi) * (pz - zi) / (zj - zi) + xi)) inside = !inside;
+      }
+      return inside;
+    };
+    const segD = (px, pz, o) => {
+      const dx = o.x2 - o.x1, dz = o.z2 - o.z1, L2 = dx * dx + dz * dz;
+      let t = L2 > 0 ? ((px - o.x1) * dx + (pz - o.z1) * dz) / L2 : 0;
+      t = Math.max(0, Math.min(1, t));
+      return Math.hypot(px - (o.x1 + dx * t), pz - (o.z1 + dz * t));
+    };
+    const TQ = [], TUV = [];
+    for (const s of tsegs) {
+      if (s.w < 6) continue;
+      const dx = s.x2 - s.x1, dz = s.z2 - s.z1, L = Math.hypot(dx, dz);
+      if (L < 16) continue;
+      const ux = dx / L, uz = dz / L, nx = -uz, nz = ux;
+      let side = 1;
+      for (let t = 9; t < L - 9; t += 13, side = -side) {
+        const off = side * (s.w / 2 + 2.6);
+        const cx = s.x1 + ux * t + nx * off, cz = s.z1 + uz * t + nz * off;
+        let bad = false;
+        for (const o of tsegs) if (o !== s && segD(cx, cz, o) < o.w / 2 + 1.4) { bad = true; break; }
+        if (!bad) for (const poly of tpolys) if (inPoly(cx, cz, poly)) { bad = true; break; }
+        if (bad) continue;
+        const y = heightAt(cx, cz);
+        const h = 6.0 + Math.abs(Math.sin(cx * 0.37 + cz * 0.21)) * 3.2;
+        const wd = h * 0.66;
+        for (const ax of [[ux, uz], [-uz, ux]]) {
+          const hw = wd / 2;
+          const p0 = [cx - ax[0] * hw, y, cz - ax[1] * hw], p1 = [cx + ax[0] * hw, y, cz + ax[1] * hw];
+          const p2 = [cx + ax[0] * hw, y + h, cz + ax[1] * hw], p3 = [cx - ax[0] * hw, y + h, cz - ax[1] * hw];
+          TQ.push(...p0, ...p1, ...p2, ...p0, ...p2, ...p3);
+          TUV.push(0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1);
+        }
+      }
+    }
+    if (TQ.length) {
+      const tg2 = new BufferGeometry();
+      tg2.setAttribute("position", new Float32BufferAttribute(TQ, 3));
+      tg2.setAttribute("uv", new Float32BufferAttribute(TUV, 2));
+      tg2.computeVertexNormals();
+      const tm2 = new Mesh(tg2, treeMat);
+      tm2.receiveShadow = false;
+      group.add(tm2);
+      window.__treeN = (window.__treeN || 0) + TQ.length / 18;
     }
   }
   window.__markN = (window.__markN || 0) + MARKQ.length / 3;
