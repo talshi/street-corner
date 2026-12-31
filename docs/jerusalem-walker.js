@@ -30456,7 +30456,7 @@ var WebGLRenderer = class {
 
 // osm-walker.mjs
 var status = document.getElementById("status");
-var ASSET_V = "?v=9";
+var ASSET_V = "?v=10";
 var PACK = "./jerusalem-pack.scp" + ASSET_V;
 var PANELS = ["./jerusalem-panels-1.scp" + ASSET_V, "./jerusalem-panels-2.scp" + ASSET_V, "./jerusalem-panels-e.scp" + ASSET_V, "./jerusalem-panels-f.scp" + ASSET_V];
 async function range(url, start, len, tries) {
@@ -30741,6 +30741,29 @@ function treeTex() {
   return t;
 }
 var treeMat = new MeshLambertMaterial({ map: treeTex(), transparent: true, alphaTest: 0.45, side: DoubleSide });
+function furnTex(kind) {
+  const W = 48, H2 = 128, c = document.createElement("canvas");
+  c.width = W; c.height = H2;
+  const x = c.getContext("2d");
+  x.clearRect(0, 0, W, H2);
+  if (kind === "lamp") {
+    x.fillStyle = "#3c4247"; x.fillRect(W / 2 - 2, 12, 4, H2 - 12);
+    x.fillStyle = "#2c3236"; x.fillRect(W / 2 - 1, 12, 2, H2 - 12);
+    x.fillStyle = "#4a5257"; x.fillRect(W / 2 - 9, 5, 18, 8);
+    x.fillStyle = "#ffe6b0"; x.fillRect(W / 2 - 6, 13, 12, 3);
+  } else {
+    x.fillStyle = "#7d5836"; x.fillRect(6, 56, 36, 5);
+    x.fillStyle = "#6b4a2f"; x.fillRect(5, 72, 38, 6);
+    x.fillStyle = "#4a3421"; x.fillRect(9, 78, 4, 42); x.fillRect(35, 78, 4, 42);
+    x.fillStyle = "#5a4229"; x.fillRect(9, 100, 30, 3);
+  }
+  const t = new CanvasTexture(c);
+  t.colorSpace = SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+var lampMat = new MeshLambertMaterial({ map: furnTex("lamp"), transparent: true, alphaTest: 0.4, side: DoubleSide });
+var benchMat = new MeshLambertMaterial({ map: furnTex("bench"), transparent: true, alphaTest: 0.4, side: DoubleSide });
 var roadMat = new MeshLambertMaterial({ map: roadTex, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
 var walkMat = new MeshLambertMaterial({ map: walkTex, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
 var kerbMat = new MeshLambertMaterial({ color: 13355199, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -1.5, polygonOffsetUnits: -1.5 });
@@ -31111,7 +31134,7 @@ async function buildTile(key) {
       t = Math.max(0, Math.min(1, t));
       return Math.hypot(px - (o.x1 + dx * t), pz - (o.z1 + dz * t));
     };
-    const TQ = [], TUV = [];
+    const TQ = [], TUV = [], TP = [];
     for (const s of tsegs) {
       if (s.w < 6) continue;
       const dx = s.x2 - s.x1, dz = s.z2 - s.z1, L = Math.hypot(dx, dz);
@@ -31126,6 +31149,7 @@ async function buildTile(key) {
         if (!bad) for (const poly of tpolys) if (inPoly(cx, cz, poly)) { bad = true; break; }
         if (bad) continue;
         const y = heightAt(cx, cz);
+        TP.push([cx, cz]);
         const h = 6.0 + Math.abs(Math.sin(cx * 0.37 + cz * 0.21)) * 3.2;
         const wd = h * 0.66;
         for (const ax of [[ux, uz], [-uz, ux]]) {
@@ -31146,6 +31170,60 @@ async function buildTile(key) {
       tm2.receiveShadow = false;
       group.add(tm2);
       window.__treeN = (window.__treeN || 0) + TQ.length / 18;
+    }
+    {
+      const LQ = [], LUV = [], BQ = [], BUV = [];
+      const bb = (Q, UV, cx, cz, y, wd, ht, ux, uz) => {
+        for (const ax of [[ux, uz], [-uz, ux]]) {
+          const hw = wd / 2;
+          const p0 = [cx - ax[0] * hw, y, cz - ax[1] * hw], p1 = [cx + ax[0] * hw, y, cz + ax[1] * hw];
+          const p2 = [cx + ax[0] * hw, y + ht, cz + ax[1] * hw], p3 = [cx - ax[0] * hw, y + ht, cz - ax[1] * hw];
+          Q.push(...p0, ...p1, ...p2, ...p0, ...p2, ...p3);
+          UV.push(0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1);
+        }
+      };
+      const ok = (cx, cz) => {
+        for (const o of tsegs) if (segD(cx, cz, o) < o.w / 2 + 1.0) return false;
+        for (const poly of tpolys) if (inPoly(cx, cz, poly)) return false;
+        for (const t of TP) if (Math.hypot(cx - t[0], cz - t[1]) < 2.4) return false;
+        return true;
+      };
+      for (const s2 of tsegs) {
+        if (s2.w < 6) continue;
+        const dx = s2.x2 - s2.x1, dz = s2.z2 - s2.z1, L = Math.hypot(dx, dz);
+        if (L < 16) continue;
+        const ux = dx / L, uz = dz / L, nx = -uz, nz = ux;
+        let side = -1;
+        for (let t = 13; t < L - 9; t += 26, side = -side) {
+          const off = side * (s2.w / 2 + 1.05);
+          const cx = s2.x1 + ux * t + nx * off, cz = s2.z1 + uz * t + nz * off;
+          if (!ok(cx, cz)) continue;
+          bb(LQ, LUV, cx, cz, heightAt(cx, cz), 0.78, 5.4, ux, uz);
+        }
+        side = 1;
+        for (let t = 22; t < L - 9; t += 39, side = -side) {
+          const off = side * (s2.w / 2 + 1.45);
+          const cx = s2.x1 + ux * t + nx * off, cz = s2.z1 + uz * t + nz * off;
+          if (!ok(cx, cz)) continue;
+          bb(BQ, BUV, cx, cz, heightAt(cx, cz), 1.9, 0.95, ux, uz);
+        }
+      }
+      if (LQ.length) {
+        const lg = new BufferGeometry();
+        lg.setAttribute("position", new Float32BufferAttribute(LQ, 3));
+        lg.setAttribute("uv", new Float32BufferAttribute(LUV, 2));
+        lg.computeVertexNormals();
+        group.add(new Mesh(lg, lampMat));
+        window.__lampN = (window.__lampN || 0) + LQ.length / 18;
+      }
+      if (BQ.length) {
+        const bg = new BufferGeometry();
+        bg.setAttribute("position", new Float32BufferAttribute(BQ, 3));
+        bg.setAttribute("uv", new Float32BufferAttribute(BUV, 2));
+        bg.computeVertexNormals();
+        group.add(new Mesh(bg, benchMat));
+        window.__benchN = (window.__benchN || 0) + BQ.length / 18;
+      }
     }
   }
   window.__markN = (window.__markN || 0) + MARKQ.length / 3;
