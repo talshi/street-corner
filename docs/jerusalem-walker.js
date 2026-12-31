@@ -30456,7 +30456,7 @@ var WebGLRenderer = class {
 
 // osm-walker.mjs
 var status = document.getElementById("status");
-var ASSET_V = "?v=15";
+var ASSET_V = "?v=16";
 var PACK = "./jerusalem-pack.scp" + ASSET_V;
 var PANELS = ["./jerusalem-panels-1.scp" + ASSET_V, "./jerusalem-panels-2.scp" + ASSET_V, "./jerusalem-panels-e.scp" + ASSET_V, "./jerusalem-panels-f.scp" + ASSET_V];
 async function range(url, start, len, tries) {
@@ -30955,7 +30955,7 @@ async function buildTile(key) {
   scene.add(group);
   const _pt = tileKeyAt(player.x, player.z).split(",").map(Number);
   const usePanels = !!pHeader.tiles[key] && Math.abs(tx - _pt[0]) <= FACADE_TILES && Math.abs(ty - _pt[1]) <= FACADE_TILES;
-  const tsegs = [], tpolys = [], facBld = [];
+  const tsegs = [], tpolys = [], facBld = [], HEAT = [];
   const ROADQ = [], WALKQ = [], ROADUV = [], WALKUV = [], MARKQ = [];
   const inTile = (x, z) => Math.abs(x - ox) <= 128.5 && Math.abs(z + oy) <= 128.5;
   for (const a of blob.a) {
@@ -31015,6 +31015,77 @@ async function buildTile(key) {
       group.add(m);
     }
     tpolys.push(pts);
+    if (h > 7 && area2 > 170) {
+      const inside2 = (px, pz) => {
+        let c2 = false;
+        for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+          const xi = pts[i][0], zi = pts[i][1], xj = pts[j][0], zj = pts[j][1];
+          if ((zi > pz) !== (zj > pz) && px < (xj - xi) * (pz - zi) / (zj - zi) + xi) c2 = !c2;
+        }
+        return c2;
+      };
+      const rnd = Math.abs(Math.sin(bx0 * 0.37 + bz0 * 0.71) * 43758.5453) % 1;
+      if (rnd < 0.66) {
+        const ox2 = (rnd - 0.33) * 3.2, oz2 = ((rnd * 7) % 1 - 0.5) * 3.2;
+        const hx2 = bx0 + ox2, hz2 = bz0 + oz2;
+        if (inside2(hx2, hz2)) HEAT.push({ x: hx2, z: hz2, y: heightAt(hx2, hz2) + h, yaw: rnd * 6.283 });
+      }
+    }
+  }
+  if (HEAT.length) {
+    const HP = [], HN = [], HC2 = [];
+    const tri = (a, b2, c3, nx, ny, nz, col) => {
+      for (const q of [a, b2, c3]) {
+        HP.push(q[0], q[1], q[2]);
+        HN.push(nx, ny, nz);
+        HC2.push(col[0], col[1], col[2]);
+      }
+    };
+    const quad = (a, b2, c3, d, nx, ny, nz, col) => {
+      tri(a, b2, c3, nx, ny, nz, col);
+      tri(a, c3, d, nx, ny, nz, col);
+    };
+    const white = [0.86, 0.86, 0.84], plate = [0.16, 0.18, 0.24], stand = [0.4, 0.4, 0.42];
+    for (const hh of HEAT) {
+      const ca = Math.cos(hh.yaw), sa = Math.sin(hh.yaw);
+      const wx = (lx, lz) => hh.x + lx * ca + lz * sa;
+      const wz = (lx, lz) => hh.z - lx * sa + lz * ca;
+      const R = 0.42, LEN = 1.7, SIDES = 6, yBase = hh.y + 0.62;
+      for (let i = 0; i < SIDES; i++) {
+        const a0 = i / SIDES * Math.PI * 2, a1 = (i + 1) / SIDES * Math.PI * 2;
+        const y0 = Math.cos(a0) * R, z0 = Math.sin(a0) * R, y1 = Math.cos(a1) * R, z1 = Math.sin(a1) * R;
+        const nY = Math.cos((a0 + a1) / 2), nZ = Math.sin((a0 + a1) / 2);
+        const nx = nZ * ca, nz = -nZ * sa, ny = nY;
+        quad(
+          [wx(-LEN / 2, z0), yBase + y0, wz(-LEN / 2, z0)],
+          [wx(-LEN / 2, z1), yBase + y1, wz(-LEN / 2, z1)],
+          [wx(LEN / 2, z1), yBase + y1, wz(LEN / 2, z1)],
+          [wx(LEN / 2, z0), yBase + y0, wz(LEN / 2, z0)],
+          nx, ny, nz, white);
+      }
+      const tilt = 0.5, pl = 1.9, pw = 1.25, py = hh.y + 0.34;
+      const p0 = [-pl / 2, py, 0.95], p1 = [pl / 2, py, 0.95];
+      const p2 = [pl / 2, py + Math.sin(tilt) * pw, 0.95 + Math.cos(tilt) * pw];
+      const p3 = [-pl / 2, py + Math.sin(tilt) * pw, 0.95 + Math.cos(tilt) * pw];
+      quad([wx(p0[0], p0[2]), p0[1], wz(p0[0], p0[2])], [wx(p1[0], p1[2]), p1[1], wz(p1[0], p1[2])],
+        [wx(p2[0], p2[2]), p2[1], wz(p2[0], p2[2])], [wx(p3[0], p3[2]), p3[1], wz(p3[0], p3[2])],
+        Math.sin(tilt) * -sa, Math.cos(tilt), Math.sin(tilt) * -ca, plate);
+      for (const lx of [-0.6, 0.6]) {
+        const bx2 = wx(lx, 0.45), bz2 = wz(lx, 0.45);
+        quad([bx2 - 0.05, hh.y, bz2 - 0.05], [bx2 + 0.05, hh.y, bz2 - 0.05], [bx2 + 0.05, hh.y + 0.34, bz2 - 0.05], [bx2 - 0.05, hh.y + 0.34, bz2 - 0.05], 0, 0, 1, stand);
+      }
+    }
+    const hg = new BufferGeometry();
+    hg.setAttribute("position", new Float32BufferAttribute(HP, 3));
+    hg.setAttribute("normal", new Float32BufferAttribute(HN, 3));
+    hg.setAttribute("color", new Float32BufferAttribute(HC2, 3));
+    const hm = new Mesh(hg, new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }));
+    hm.castShadow = true;
+    hm.receiveShadow = true;
+    group.add(hm);
+    window.__heatN = (window.__heatN || 0) + HEAT.length;
+    hg.computeBoundingBox();
+    const bb = hg.boundingBox;
   }
   for (const r of blob.r) {
     const w = r.c <= 2 ? 14 : r.c <= 4 ? 10 : r.c <= 6 ? 8 : r.c <= 8 ? 3 : 5;
