@@ -31092,6 +31092,7 @@ async function buildTile(key) {
   const _pt = tileKeyAt(player.x, player.z).split(",").map(Number);
   const usePanels = !!pHeader.tiles[key] && Math.abs(tx - _pt[0]) <= FACADE_TILES && Math.abs(ty - _pt[1]) <= FACADE_TILES;
   const tsegs = [], tpolys = [], facBld = [], HEAT = [], BALC = [];
+  const TPPOS = [];
   const ROADQ = [], WALKQ = [], ROADUV = [], WALKUV = [], MARKQ = [];
   const inTile = (x, z) => Math.abs(x - ox) <= 128.5 && Math.abs(z + oy) <= 128.5;
   for (const a of blob.a) {
@@ -31359,7 +31360,7 @@ async function buildTile(key) {
       t = Math.max(0, Math.min(1, t));
       return Math.hypot(px - (o.x1 + dx * t), pz - (o.z1 + dz * t));
     };
-    const TP = [], TP3 = [], TN3 = [], TC3 = [], TI = [];
+    const TP = TPPOS, TP3 = [], TN3 = [], TC3 = [], TI = [];
     for (const s2 of tsegs) {
       if (s2.w < 6) continue;
       const dx = s2.x2 - s2.x1, dz = s2.z2 - s2.z1, L = Math.hypot(dx, dz);
@@ -31484,6 +31485,93 @@ async function buildTile(key) {
       }
     }
   }
+    {
+      const segD = (px, pz, o) => {
+        const dx = o.x2 - o.x1, dz = o.z2 - o.z1, L2 = dx * dx + dz * dz;
+        let t = L2 > 0 ? ((px - o.x1) * dx + (pz - o.z1) * dz) / L2 : 0;
+        t = Math.max(0, Math.min(1, t));
+        return Math.hypot(px - (o.x1 + dx * t), pz - (o.z1 + dz * t));
+      };
+      const inPoly = (px, pz, poly) => {
+        let inside = false;
+        for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+          const xi = poly[i][0], zi = poly[i][1], xj = poly[j][0], zj = poly[j][1];
+          if (((zi > pz) !== (zj > pz)) && (px < (xj - xi) * (pz - zi) / (zj - zi) + xi)) inside = !inside;
+        }
+        return inside;
+      };
+      const CV = [], CC = [], CP = [];
+      const carCols = [
+        [0.62, 0.15, 0.13], [0.15, 0.22, 0.38], [0.74, 0.74, 0.76], [0.11, 0.11, 0.12],
+        [0.36, 0.39, 0.42], [0.46, 0.42, 0.3], [0.22, 0.33, 0.3], [0.7, 0.68, 0.6]
+      ];
+      const addBox = (cx, cy, cz, sx, sy, sz, ca, sa, col) => {
+        const hx = sx / 2, hy = sy / 2, hz = sz / 2;
+        const faces = [
+          [[-hx, -hy, hz], [hx, -hy, hz], [hx, hy, hz], [-hx, hy, hz]],
+          [[hx, -hy, -hz], [-hx, -hy, -hz], [-hx, hy, -hz], [hx, hy, -hz]],
+          [[hx, -hy, hz], [hx, -hy, -hz], [hx, hy, -hz], [hx, hy, hz]],
+          [[-hx, -hy, -hz], [-hx, -hy, hz], [-hx, hy, hz], [-hx, hy, -hz]],
+          [[-hx, hy, hz], [hx, hy, hz], [hx, hy, -hz], [-hx, hy, -hz]],
+          [[-hx, -hy, -hz], [hx, -hy, -hz], [hx, -hy, hz], [-hx, -hy, hz]]
+        ];
+        for (const f of faces) {
+          const tri = [f[0], f[1], f[2], f[0], f[2], f[3]];
+          for (const pt of tri) {
+            const x = pt[0], y = pt[1], z = pt[2];
+            CV.push(cx + x * ca + z * sa, cy + y, cz - x * sa + z * ca);
+            CC.push(col[0], col[1], col[2]);
+          }
+        }
+      };
+      const dark = [0.09, 0.09, 0.1];
+      for (const s4 of tsegs) {
+        if (s4.w < 7) continue;
+        const dx = s4.x2 - s4.x1, dz = s4.z2 - s4.z1, L = Math.hypot(dx, dz);
+        if (L < 26) continue;
+        const ux = dx / L, uz = dz / L, nx = -uz, nz = ux;
+        const ca = uz, sa = ux;
+        let side = 1, k = 0;
+        for (let t = 9; t < L - 9; t += 8.6, side = -side, k++) {
+          if (Math.abs(Math.sin(t * 12.9898 + s4.x1 * 0.37 + s4.z1 * 0.11) * 43758.5453) % 1 > 0.55) continue;
+          const off = side * (s4.w / 2 - 1.5);
+          const cx = s4.x1 + ux * t + nx * off, cz = s4.z1 + uz * t + nz * off;
+          let bad = false;
+          for (const o of tsegs) if (o !== s4 && segD(cx, cz, o) < o.w / 2 + 2.6) { bad = true; break; }
+          if (!bad) for (const poly of tpolys) if (inPoly(cx, cz, poly)) { bad = true; break; }
+          if (!bad) for (const q of CP) if (Math.hypot(cx - q[0], cz - q[1]) < 5.6) { bad = true; break; }
+          if (!bad) for (const q of TPPOS) if (Math.hypot(cx - q[0], cz - q[1]) < 2.4) { bad = true; break; }
+          if (bad) continue;
+          CP.push([cx, cz]);
+          const y = heightAt(cx, cz);
+          const col = carCols[Math.floor(Math.abs(Math.sin(cx * 3.7 + cz * 1.9) * 7919)) % carCols.length];
+          const glass = [0.13, 0.15, 0.18];
+          const hsh = Math.abs(Math.sin(cx * 3.1 + cz * 1.7));
+          const van = hsh > 0.72;
+          const bodyH = van ? 0.92 : 0.58, roofY = 0.42 + bodyH;
+          addBox(cx, y + 0.42 + bodyH / 2, cz, 1.80, bodyH, 4.30, ca, sa, col);
+          const cabL = van ? 2.9 : 2.05, cabH = van ? 0.60 : 0.42;
+          addBox(cx, y + roofY + cabH / 2, cz - 0.18 * uz, van ? 1.62 : 1.48, cabH, cabL, ca, sa, glass);
+          addBox(cx, y + roofY + cabH + 0.04, cz - 0.18 * uz, van ? 1.58 : 1.46, 0.07, cabL - 0.10, ca, sa, col);
+          addBox(cx, y + 0.62, cz + (van ? 2.16 : 2.16) * uz, 1.5, 0.22, 0.1, ca, sa, [0.75, 0.75, 0.7]);
+          for (const sx2 of [-0.86, 0.86]) for (const sz2 of [1.34, -1.34]) {
+            const wx = cx + (sx2 * ca + sz2 * sa), wz = cz - sx2 * sa + sz2 * ca;
+            addBox(wx, y + 0.34, wz, 0.24, 0.66, 0.66, ca, sa, dark);
+          }
+        }
+      }
+      if (CV.length) {
+        const cg = new BufferGeometry();
+        cg.setAttribute("position", new Float32BufferAttribute(CV, 3));
+        cg.setAttribute("color", new Float32BufferAttribute(CC, 3));
+        cg.computeVertexNormals();
+        const cm = new Mesh(cg, new MeshLambertMaterial({ vertexColors: true }));
+        cm.receiveShadow = false;
+        cm.castShadow = true;
+        group.add(cm);
+        window.__carN = (window.__carN || 0) + CV.length / 108;
+      }
+        }
   window.__markN = (window.__markN || 0) + MARKQ.length / 3;
   if (MARKQ.length) {
     const mg = new BufferGeometry();
