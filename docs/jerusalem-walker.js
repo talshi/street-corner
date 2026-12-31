@@ -30456,7 +30456,7 @@ var WebGLRenderer = class {
 
 // osm-walker.mjs
 var status = document.getElementById("status");
-var ASSET_V = "?v=14";
+var ASSET_V = "?v=15";
 var PACK = "./jerusalem-pack.scp" + ASSET_V;
 var PANELS = ["./jerusalem-panels-1.scp" + ASSET_V, "./jerusalem-panels-2.scp" + ASSET_V, "./jerusalem-panels-e.scp" + ASSET_V, "./jerusalem-panels-f.scp" + ASSET_V];
 async function range(url, start, len, tries) {
@@ -30534,21 +30534,26 @@ var renderer = new WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.35));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = PCFSoftShadowMap;
+renderer.toneMapping = ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.32;
 renderer.setSize(innerWidth, innerHeight);
 document.body.appendChild(renderer.domElement);
 var camera = new PerspectiveCamera(68, innerWidth / innerHeight, 0.1, 2e3);
-scene.add(new HemisphereLight(12572906, 4211772, 1.5));
-var sun = new DirectionalLight(16773336, 2);
-sun.position.set(120, 170, 80);
+var hemi = new HemisphereLight(11591160, 7892340, 1.15);
+scene.add(hemi);
+var sun = new DirectionalLight(16774352, 3.1);
+sun.position.set(86, 168, 56);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
-sun.shadow.camera.left = -140;
-sun.shadow.camera.right = 140;
-sun.shadow.camera.top = 140;
-sun.shadow.camera.bottom = -140;
+sun.shadow.camera.left = -95;
+sun.shadow.camera.right = 95;
+sun.shadow.camera.top = 95;
+sun.shadow.camera.bottom = -95;
 sun.shadow.camera.near = 1;
-sun.shadow.camera.far = 520;
-sun.shadow.bias = -6e-4;
+sun.shadow.camera.far = 460;
+sun.shadow.bias = -4e-4;
+sun.shadow.normalBias = 0.035;
+var SHADOW_TEXEL = 190 / 2048;
 scene.add(sun);
 scene.add(sun.target);
 function facadeTex() {
@@ -31168,6 +31173,7 @@ async function buildTile(key) {
       tg2.computeVertexNormals();
       const tm2 = new Mesh(tg2, treeMat);
       tm2.receiveShadow = false;
+      tm2.castShadow = true;
       group.add(tm2);
       window.__treeN = (window.__treeN || 0) + TQ.length / 18;
     }
@@ -31213,7 +31219,9 @@ async function buildTile(key) {
         lg.setAttribute("position", new Float32BufferAttribute(LQ, 3));
         lg.setAttribute("uv", new Float32BufferAttribute(LUV, 2));
         lg.computeVertexNormals();
-        group.add(new Mesh(lg, lampMat));
+        const lm = new Mesh(lg, lampMat);
+        lm.castShadow = true;
+        group.add(lm);
         window.__lampN = (window.__lampN || 0) + LQ.length / 18;
       }
       if (BQ.length) {
@@ -31221,7 +31229,9 @@ async function buildTile(key) {
         bg.setAttribute("position", new Float32BufferAttribute(BQ, 3));
         bg.setAttribute("uv", new Float32BufferAttribute(BUV, 2));
         bg.computeVertexNormals();
-        group.add(new Mesh(bg, benchMat));
+        const bm = new Mesh(bg, benchMat);
+        bm.castShadow = true;
+        group.add(bm);
         window.__benchN = (window.__benchN || 0) + BQ.length / 18;
       }
     }
@@ -31431,6 +31441,7 @@ var bikeWheels = [];
   shinL.rotation.x = 0.32;
   const shinR = shinL.clone();
   shinR.position.x = 0.2;
+  for (const part of [tank, seat, frame2, bar, fork, w1, w2, lamp, rear, tail, fender]) part.castShadow = true;
   bike.add(tank, seat, frame2, bar, fork, w1, w2, lamp, rear, tail, fender, torso, head, armL, armR, thighL, thighR, shinL, shinR);
   bikeWheels.push(w1, w2);
   bike.visible = false;
@@ -31564,8 +31575,10 @@ function frame(t) {
   const run = keys.has("ShiftLeft") || keys.has("ShiftRight") || Math.abs(stick.y) > 0.88;
   stepMove(dt, f, s, run);
   sky.position.set(camera.position.x, camera.position.y - 40, camera.position.z);
-  sun.position.set(player.x + 120, 170, player.z + 80);
-  sun.target.position.set(player.x, 0, player.z);
+  const sx2 = Math.round(player.x / SHADOW_TEXEL) * SHADOW_TEXEL;
+  const sz2 = Math.round(player.z / SHADOW_TEXEL) * SHADOW_TEXEL;
+  sun.position.set(sx2 + 86, 168, sz2 + 56);
+  sun.target.position.set(sx2, 0, sz2);
   sun.target.updateMatrixWorld();
   if (t - lastStream > 350) {
     lastStream = t;
