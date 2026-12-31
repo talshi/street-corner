@@ -30456,7 +30456,7 @@ var WebGLRenderer = class {
 
 // osm-walker.mjs
 var status = document.getElementById("status");
-var ASSET_V = "?v=16";
+var ASSET_V = "?v=17";
 var PACK = "./jerusalem-pack.scp" + ASSET_V;
 var PANELS = ["./jerusalem-panels-1.scp" + ASSET_V, "./jerusalem-panels-2.scp" + ASSET_V, "./jerusalem-panels-e.scp" + ASSET_V, "./jerusalem-panels-f.scp" + ASSET_V];
 async function range(url, start, len, tries) {
@@ -30945,6 +30945,93 @@ function reindex() {
   loadedBuildings = buildings.length;
   status.textContent = `\u05DE\u05E8\u05DB\u05D6 \u05D4\u05E2\u05D9\u05E8 \xB7 ${loadedBuildings} \u05DE\u05D1\u05E0\u05D9\u05DD \xB7 ${segs.length} \u05DE\u05E7\u05D8\u05E2\u05D9 \u05E8\u05D7\u05D5\u05D1` + (ovCount ? ` \xB7 ${ovCount} \u05D0\u05EA\u05E8\u05D9\u05DD \u05D9\u05D3\u05E0\u05D9\u05D9\u05DD` : "");
 }
+function buildHeaters(group, HEAT, roofMesh, ox, oy) {
+  if (HEAT.length) {
+    const HP = [], HN = [], HC2 = [];
+    const tri = (a, b2, c3, nx, ny, nz, col) => {
+      for (const q of [a, b2, c3]) {
+        HP.push(q[0], q[1], q[2]);
+        HN.push(nx, ny, nz);
+        HC2.push(col[0], col[1], col[2]);
+      }
+    };
+    const quad = (a, b2, c3, d, nx, ny, nz, col) => {
+      tri(a, b2, c3, nx, ny, nz, col);
+      tri(a, c3, d, nx, ny, nz, col);
+    };
+    const tankCol = [0.91, 0.9, 0.87], panelCol = [0.12, 0.15, 0.22], frameCol = [0.5, 0.51, 0.53], capCol = [0.74, 0.75, 0.77];
+    const inPoly = (poly, px, pz) => {
+      let c2 = false;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const xi = poly[i][0], zi = poly[i][1], xj = poly[j][0], zj = poly[j][1];
+        if ((zi > pz) !== (zj > pz) && px < (xj - xi) * (pz - zi) / (zj - zi) + xi) c2 = !c2;
+      }
+      return c2;
+    };
+    let roofP = null, roofCount = 0;
+    if (roofMesh) { roofP = roofMesh.geometry.attributes.position; roofCount = roofP.count; }
+    for (const hh of HEAT) {
+      let hY = hh.y;
+      if (roofP) {
+        let best = -Infinity;
+        for (let i = 0; i < roofCount; i++) {
+          const vx = roofP.getX(i) + ox, vz = roofP.getZ(i) - oy;
+          if (vx < hh.x - 40 || vx > hh.x + 40 || vz < hh.z - 40 || vz > hh.z + 40) continue;
+          if (!inPoly(hh.poly, vx, vz)) continue;
+          const vy = roofP.getY(i);
+          if (vy > best) best = vy;
+        }
+        if (best > -Infinity && best > hY - 30 && best < hY + 30) hY = best;
+      }
+      const ca = Math.cos(hh.yaw), sa = Math.sin(hh.yaw);
+      const wx = (lx, lz) => hh.x + lx * ca + lz * sa;
+      const wz = (lx, lz) => hh.z - lx * sa + lz * ca;
+      const V = (x, y, z) => [wx(x, z), hY + y, wz(x, z)];
+      const NN = (nx, ny, nz) => [nx * ca + nz * sa, ny, -nx * sa + nz * ca];
+      const box = (cx2, cy2, cz2, sx, sy, sz, col) => {
+        const x0 = cx2 - sx / 2, x1 = cx2 + sx / 2, y0 = cy2 - sy / 2, y1 = cy2 + sy / 2, z0 = cz2 - sz / 2, z1 = cz2 + sz / 2;
+        let n;
+        n = NN(0, 0, 1); quad(V(x0, y0, z1), V(x1, y0, z1), V(x1, y1, z1), V(x0, y1, z1), n[0], n[1], n[2], col);
+        n = NN(0, 0, -1); quad(V(x1, y0, z0), V(x0, y0, z0), V(x0, y1, z0), V(x1, y1, z0), n[0], n[1], n[2], col);
+        n = NN(1, 0, 0); quad(V(x1, y0, z1), V(x1, y0, z0), V(x1, y1, z0), V(x1, y1, z1), n[0], n[1], n[2], col);
+        n = NN(-1, 0, 0); quad(V(x0, y0, z0), V(x0, y0, z1), V(x0, y1, z1), V(x0, y1, z0), n[0], n[1], n[2], col);
+        n = NN(0, 1, 0); quad(V(x0, y1, z1), V(x1, y1, z1), V(x1, y1, z0), V(x0, y1, z0), n[0], n[1], n[2], col);
+        n = NN(0, -1, 0); quad(V(x0, y0, z0), V(x1, y0, z0), V(x1, y0, z1), V(x0, y0, z1), n[0], n[1], n[2], col);
+      };
+      const tilt = 0.62, hl = 0.88, pw = 1.26, yLow = 0.10, yHigh = 0.10 + Math.sin(tilt) * pw;
+      const nrm = NN(0, Math.cos(tilt), -Math.sin(tilt));
+      quad(V(-hl, yLow, -pw / 2), V(hl, yLow, -pw / 2), V(hl, yHigh, pw / 2), V(-hl, yHigh, pw / 2), nrm[0], nrm[1], nrm[2], panelCol);
+      box(0, 0.06, -pw / 2, hl * 2 + 0.08, 0.12, 0.07, frameCol);
+      for (const sx2 of [-hl + 0.08, hl - 0.08]) {
+        box(sx2, 0.3, -pw / 2 + 0.07, 0.07, 0.6, 0.07, frameCol);
+        box(sx2, (yHigh + 0.05) / 2, pw / 2 - 0.07, 0.07, yHigh + 0.05, 0.07, frameCol);
+      }
+      box(-0.55, yHigh + 0.17, pw / 2 - 0.14, 0.06, 0.34, 0.06, frameCol);
+      box(0.55, yHigh + 0.17, pw / 2 - 0.14, 0.06, 0.34, 0.06, frameCol);
+      const R = 0.3, LEN = 1.5, SIDES = 10, ty = yHigh + 0.42, tz = pw / 2 - 0.14;
+      for (let i = 0; i < SIDES; i++) {
+        const a0 = i / SIDES * Math.PI * 2, a1 = (i + 1) / SIDES * Math.PI * 2;
+        const y0 = Math.cos(a0) * R, z0 = Math.sin(a0) * R, y1 = Math.cos(a1) * R, z1 = Math.sin(a1) * R;
+        const am = (a0 + a1) / 2;
+        const nn = NN(0, Math.cos(am), Math.sin(am));
+        quad(V(-LEN / 2, ty + y0, tz + z0), V(-LEN / 2, ty + y1, tz + z1), V(LEN / 2, ty + y1, tz + z1), V(LEN / 2, ty + y0, tz + z0), nn[0], nn[1], nn[2], tankCol);
+        const c1 = NN(-1, 0, 0), c2 = NN(1, 0, 0);
+        tri(V(-LEN / 2, ty, tz), V(-LEN / 2, ty + y0, tz + z0), V(-LEN / 2, ty + y1, tz + z1), c1[0], c1[1], c1[2], capCol);
+        tri(V(LEN / 2, ty, tz), V(LEN / 2, ty + y1, tz + z1), V(LEN / 2, ty + y0, tz + z0), c2[0], c2[1], c2[2], capCol);
+      }
+    }
+    const hg = new BufferGeometry();
+    hg.setAttribute("position", new Float32BufferAttribute(HP, 3));
+    hg.setAttribute("normal", new Float32BufferAttribute(HN, 3));
+    hg.setAttribute("color", new Float32BufferAttribute(HC2, 3));
+    const hm = new Mesh(hg, new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }));
+    hm.castShadow = true;
+    hm.receiveShadow = true;
+    group.add(hm);
+    window.__heatN = (window.__heatN || 0) + HEAT.length;
+  }
+}
+
 async function buildTile(key) {
   const ent = header.tiles[key];
   if (!ent) return;
@@ -31024,68 +31111,46 @@ async function buildTile(key) {
         }
         return c2;
       };
+      const edgeDist = (px, pz) => {
+        let m = Infinity;
+        for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+          const ax = pts[j][0], az = pts[j][1], bxx = pts[i][0], bzz = pts[i][1];
+          const dx = bxx - ax, dz = bzz - az, L2 = dx * dx + dz * dz || 1;
+          let t2 = ((px - ax) * dx + (pz - az) * dz) / L2;
+          t2 = t2 < 0 ? 0 : t2 > 1 ? 1 : t2;
+          const d = Math.hypot(px - (ax + dx * t2), pz - (az + dz * t2));
+          if (d < m) m = d;
+        }
+        return m;
+      };
       const rnd = Math.abs(Math.sin(bx0 * 0.37 + bz0 * 0.71) * 43758.5453) % 1;
-      if (rnd < 0.66) {
-        const ox2 = (rnd - 0.33) * 3.2, oz2 = ((rnd * 7) % 1 - 0.5) * 3.2;
-        const hx2 = bx0 + ox2, hz2 = bz0 + oz2;
-        if (inside2(hx2, hz2)) HEAT.push({ x: hx2, z: hz2, y: heightAt(hx2, hz2) + h, yaw: rnd * 6.283 });
+      if (rnd < 0.72) {
+        let px2 = null, pz2 = null;
+        if (inside2(bx0, bz0) && edgeDist(bx0, bz0) > 2.4) { px2 = bx0; pz2 = bz0; }
+        if (px2 === null) {
+          const xs = pts.map((q) => q[0]), zs = pts.map((q) => q[1]);
+          const mnx = Math.min(...xs), mxx = Math.max(...xs), mnz = Math.min(...zs), mxz = Math.max(...zs);
+          let best = -1;
+          for (let i = 1; i < 10; i++) for (let j = 1; j < 10; j++) {
+            const cx2 = mnx + (mxx - mnx) * i / 10, cz2 = mnz + (mxz - mnz) * j / 10;
+            if (!inside2(cx2, cz2)) continue;
+            const d = edgeDist(cx2, cz2);
+            if (d > 2.4 && d > best) { best = d; px2 = cx2; pz2 = cz2; }
+          }
+        }
+        if (px2 !== null) {
+          let bl = 0, byaw = 0;
+          for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+            const dx = pts[i][0] - pts[j][0], dz = pts[i][1] - pts[j][1], l = dx * dx + dz * dz;
+            if (l > bl) { bl = l; byaw = Math.atan2(-dz, dx); }
+          }
+          let rb = Infinity;
+          for (const q of b.p) rb = Math.min(rb, heightAt(ox + q[0], -(oy + q[1])));
+          if (!isFinite(rb)) rb = heightAt(ox, -oy);
+          HEAT.push({ x: px2, z: pz2, y: rb + h, rb, h, yaw: byaw, poly: pts });
+        }
       }
     }
-  }
-  if (HEAT.length) {
-    const HP = [], HN = [], HC2 = [];
-    const tri = (a, b2, c3, nx, ny, nz, col) => {
-      for (const q of [a, b2, c3]) {
-        HP.push(q[0], q[1], q[2]);
-        HN.push(nx, ny, nz);
-        HC2.push(col[0], col[1], col[2]);
-      }
-    };
-    const quad = (a, b2, c3, d, nx, ny, nz, col) => {
-      tri(a, b2, c3, nx, ny, nz, col);
-      tri(a, c3, d, nx, ny, nz, col);
-    };
-    const white = [0.86, 0.86, 0.84], plate = [0.16, 0.18, 0.24], stand = [0.4, 0.4, 0.42];
-    for (const hh of HEAT) {
-      const ca = Math.cos(hh.yaw), sa = Math.sin(hh.yaw);
-      const wx = (lx, lz) => hh.x + lx * ca + lz * sa;
-      const wz = (lx, lz) => hh.z - lx * sa + lz * ca;
-      const R = 0.42, LEN = 1.7, SIDES = 6, yBase = hh.y + 0.62;
-      for (let i = 0; i < SIDES; i++) {
-        const a0 = i / SIDES * Math.PI * 2, a1 = (i + 1) / SIDES * Math.PI * 2;
-        const y0 = Math.cos(a0) * R, z0 = Math.sin(a0) * R, y1 = Math.cos(a1) * R, z1 = Math.sin(a1) * R;
-        const nY = Math.cos((a0 + a1) / 2), nZ = Math.sin((a0 + a1) / 2);
-        const nx = nZ * ca, nz = -nZ * sa, ny = nY;
-        quad(
-          [wx(-LEN / 2, z0), yBase + y0, wz(-LEN / 2, z0)],
-          [wx(-LEN / 2, z1), yBase + y1, wz(-LEN / 2, z1)],
-          [wx(LEN / 2, z1), yBase + y1, wz(LEN / 2, z1)],
-          [wx(LEN / 2, z0), yBase + y0, wz(LEN / 2, z0)],
-          nx, ny, nz, white);
-      }
-      const tilt = 0.5, pl = 1.9, pw = 1.25, py = hh.y + 0.34;
-      const p0 = [-pl / 2, py, 0.95], p1 = [pl / 2, py, 0.95];
-      const p2 = [pl / 2, py + Math.sin(tilt) * pw, 0.95 + Math.cos(tilt) * pw];
-      const p3 = [-pl / 2, py + Math.sin(tilt) * pw, 0.95 + Math.cos(tilt) * pw];
-      quad([wx(p0[0], p0[2]), p0[1], wz(p0[0], p0[2])], [wx(p1[0], p1[2]), p1[1], wz(p1[0], p1[2])],
-        [wx(p2[0], p2[2]), p2[1], wz(p2[0], p2[2])], [wx(p3[0], p3[2]), p3[1], wz(p3[0], p3[2])],
-        Math.sin(tilt) * -sa, Math.cos(tilt), Math.sin(tilt) * -ca, plate);
-      for (const lx of [-0.6, 0.6]) {
-        const bx2 = wx(lx, 0.45), bz2 = wz(lx, 0.45);
-        quad([bx2 - 0.05, hh.y, bz2 - 0.05], [bx2 + 0.05, hh.y, bz2 - 0.05], [bx2 + 0.05, hh.y + 0.34, bz2 - 0.05], [bx2 - 0.05, hh.y + 0.34, bz2 - 0.05], 0, 0, 1, stand);
-      }
-    }
-    const hg = new BufferGeometry();
-    hg.setAttribute("position", new Float32BufferAttribute(HP, 3));
-    hg.setAttribute("normal", new Float32BufferAttribute(HN, 3));
-    hg.setAttribute("color", new Float32BufferAttribute(HC2, 3));
-    const hm = new Mesh(hg, new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }));
-    hm.castShadow = true;
-    hm.receiveShadow = true;
-    group.add(hm);
-    window.__heatN = (window.__heatN || 0) + HEAT.length;
-    hg.computeBoundingBox();
-    const bb = hg.boundingBox;
   }
   for (const r of blob.r) {
     const w = r.c <= 2 ? 14 : r.c <= 4 ? 10 : r.c <= 6 ? 8 : r.c <= 8 ? 3 : 5;
@@ -31328,12 +31393,17 @@ async function buildTile(key) {
     m.receiveShadow = true;
     group.add(m);
   }
+  let roofMesh = null;
   if (usePanels) {
     const pg = new Group();
     pg.position.set(ox, 0, -oy);
     group.add(pg);
     await addPanels(key, pg);
+    pg.traverse((o) => {
+      if (o.isMesh && o.material === roofMat) roofMesh = o;
+    });
   }
+  buildHeaters(group, HEAT, roofMesh, ox, oy);
   tiles.set(key, { group, segs: tsegs, polys: tpolys });
   reindex();
 }
@@ -31669,6 +31739,7 @@ addEventListener("resize", () => {
 });
 var QAeye = null;
 window.walkerQA = {
+  camY: () => +camera.position.y.toFixed(2),
   mode: (m) => { setMode(m); return mode; },
   ride: (v) => { bikeV = v || 0; return bikeV; },
   speed: () => bikeV,
