@@ -36514,8 +36514,8 @@ async function installDetailedCars(opts) {
   const spots = opts.spots || [];
   if (!spots.length) return null;
   const baseUrl = opts.baseUrl || "./car/";
-  const nearDist = opts.nearDist || 55;
-  const farDist = opts.farDist || 70;
+  const nearDist = opts.nearDist || 32;
+  const farDist = opts.farDist || 42;
   let models = opts.models || MODEL_FILES;
   try {
     const q = new URLSearchParams(location.search).get("cars");
