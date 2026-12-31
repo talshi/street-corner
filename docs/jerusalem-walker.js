@@ -30456,7 +30456,7 @@ var WebGLRenderer = class {
 
 // osm-walker.mjs
 var status = document.getElementById("status");
-var ASSET_V = "?v=12";
+var ASSET_V = "?v=14";
 var PACK = "./jerusalem-pack.scp" + ASSET_V;
 var PANELS = ["./jerusalem-panels-1.scp" + ASSET_V, "./jerusalem-panels-2.scp" + ASSET_V, "./jerusalem-panels-e.scp" + ASSET_V, "./jerusalem-panels-f.scp" + ASSET_V];
 async function range(url, start, len, tries) {
@@ -31526,7 +31526,7 @@ function stepMove(dt, f, s, run) {
     else if (f < 0) bikeV = Math.max(-3.0, bikeV - 9.5 * dt * Math.min(1, -f));
     else bikeV = Math.abs(bikeV) < 0.25 ? 0 : bikeV - Math.sign(bikeV) * Math.min(Math.abs(bikeV), 2.2 * dt);
     const turn = s * (1.15 / (1 + Math.abs(bikeV) * 0.13)) * (bikeV >= 0 ? 1 : -1);
-    player.yaw += turn * dt;
+    player.yaw -= turn * dt;
     const step = bikeV * dt;
     const nx = player.x + Math.sin(player.yaw) * -step;
     const nz = player.z + Math.cos(player.yaw) * -step;
@@ -31537,7 +31537,7 @@ function stepMove(dt, f, s, run) {
     for (const w of bikeWheels) w.rotation.x += step / 0.31;
     const by = heightAt(player.x, player.z);
     bike.position.set(player.x, by, player.z);
-    lean += (Math.max(-0.32, Math.min(0.32, -turn * 0.32 * Math.min(1, Math.abs(bikeV) / 6))) - lean) * Math.min(1, dt * 6);
+    lean += (Math.max(-0.32, Math.min(0.32, -turn * 0.34 * Math.min(1, Math.abs(bikeV) / 6))) - lean) * Math.min(1, dt * 6);
     bike.rotation.set(0, player.yaw, lean);
     const fx = Math.sin(player.yaw), fz = Math.cos(player.yaw);
     camera.position.set(player.x + fx * 4.4, by + 2.15, player.z + fz * 4.4);
@@ -31588,6 +31588,10 @@ window.walkerQA = {
   mode: (m) => { setMode(m); return mode; },
   ride: (v) => { bikeV = v || 0; return bikeV; },
   speed: () => bikeV,
+  bikeUp: () => {
+    const v = new Vector3(0, 1, 0).applyQuaternion(bike.quaternion);
+    return { lean: +lean.toFixed(3), upX: +v.x.toFixed(3), upY: +v.y.toFixed(3), upZ: +v.z.toFixed(3), yaw: +player.yaw.toFixed(3) };
+  },
   stick: (x, y) => { if (x !== void 0) { stick.x = x; stick.y = y || 0; } return { x: stick.x, y: stick.y }; },
   sim: (secs, k) => {
     const n = Math.round((secs || 1) / 0.016);
