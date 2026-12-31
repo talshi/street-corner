@@ -30456,7 +30456,7 @@ var WebGLRenderer = class {
 
 // osm-walker.mjs
 var status = document.getElementById("status");
-var ASSET_V = "?v=6";
+var ASSET_V = "?v=7";
 var PACK = "./jerusalem-pack.scp" + ASSET_V;
 var PANELS = ["./jerusalem-panels-1.scp" + ASSET_V, "./jerusalem-panels-2.scp" + ASSET_V, "./jerusalem-panels-e.scp" + ASSET_V, "./jerusalem-panels-f.scp" + ASSET_V];
 async function range(url, start, len, tries) {
@@ -30979,30 +30979,80 @@ async function buildTile(key) {
       };
       add(WALKQ, w + 6, 0.06, 3);
       add(ROADQ, w, 0.1, 4);
-      if (w >= 7.5) {
-        const put = (off, segLen, segGap, wd) => {
-          const hw = wd / 2;
-          let t = 1.6;
-          while (t < L - 0.8) {
-            const t2 = Math.min(L, t + segLen);
-            const ax = px1 + (px2 - px1) * (t / L), az = pz1 + (pz2 - pz1) * (t / L);
-            const bx = px1 + (px2 - px1) * (t2 / L), bz = pz1 + (pz2 - pz1) * (t2 / L);
-            const P = [[ax + nx * (off + hw), az + nz * (off + hw)], [ax + nx * (off - hw), az + nz * (off - hw)], [bx + nx * (off - hw), bz + nz * (off - hw)], [bx + nx * (off + hw), bz + nz * (off + hw)]];
-            const A = [P[0][0], heightAt(P[0][0], P[0][1]) + 0.13, P[0][1]];
-            const B = [P[1][0], heightAt(P[1][0], P[1][1]) + 0.13, P[1][1]];
-            const C = [P[2][0], heightAt(P[2][0], P[2][1]) + 0.13, P[2][1]];
-            const D = [P[3][0], heightAt(P[3][0], P[3][1]) + 0.13, P[3][1]];
-            MARKQ.push(...A, ...B, ...C, ...A, ...C, ...D);
-            t += segLen + segGap;
+      if (!spawn && r.c <= 6 && L > 12) spawn = { x: ox + x1, z: -(oy + y1) };
+    }
+  }
+  {
+    const segDist = (px, pz, o) => {
+      const dx = o.x2 - o.x1, dz = o.z2 - o.z1, L2 = dx * dx + dz * dz;
+      let t = L2 > 0 ? ((px - o.x1) * dx + (pz - o.z1) * dz) / L2 : 0;
+      t = Math.max(0, Math.min(1, t));
+      return Math.hypot(px - (o.x1 + dx * t), pz - (o.z1 + dz * t));
+    };
+    const mark = (cx, cz, ux, uz, halfLen, halfWid) => {
+      const nx = -uz, nz = ux;
+      const P = [
+        [cx - ux * halfLen + nx * halfWid, cz - uz * halfLen + nz * halfWid],
+        [cx - ux * halfLen - nx * halfWid, cz - uz * halfLen - nz * halfWid],
+        [cx + ux * halfLen - nx * halfWid, cz + uz * halfLen - nz * halfWid],
+        [cx + ux * halfLen + nx * halfWid, cz + uz * halfLen + nz * halfWid]
+      ];
+      const Y = (q) => heightAt(q[0], q[1]) + 0.13;
+      const A = [P[0][0], Y(P[0]), P[0][1]], B = [P[1][0], Y(P[1]), P[1][1]], C = [P[2][0], Y(P[2]), P[2][1]], D = [P[3][0], Y(P[3]), P[3][1]];
+      MARKQ.push(...A, ...B, ...C, ...A, ...C, ...D);
+    };
+    for (const s of tsegs) {
+      const dx = s.x2 - s.x1, dz = s.z2 - s.z1, L = Math.hypot(dx, dz);
+      if (L < 6) continue;
+      const ux = dx / L, uz = dz / L;
+      let t0 = 0, t1 = L, jStart = false, jEnd = false;
+      for (const o of tsegs) {
+        if (o === s) continue;
+        for (const e of [[o.x1, o.z1], [o.x2, o.z2]]) {
+          const t = (e[0] - s.x1) * ux + (e[1] - s.z1) * uz;
+          const perp = Math.abs((e[0] - s.x1) * -uz + (e[1] - s.z1) * ux);
+          if (perp <= s.w / 2 + 6 && t > -1.5 && t < L + 1.5) {
+            if (t <= L / 2) { t0 = Math.max(t0, t + 5); jStart = true; } else { t1 = Math.min(t1, t - 5); jEnd = true; }
           }
-        };
-        if (w >= 8.5) put(0, 3, 5, 0.15);
-        if (w >= 9.5) {
-          put(-w / 4, 2.4, 4.6, 0.13);
-          put(w / 4, 2.4, 4.6, 0.13);
         }
       }
-      if (!spawn && r.c <= 6 && L > 12) spawn = { x: ox + x1, z: -(oy + y1) };
+      if (t1 - t0 < 3) continue;
+      const crossing = s.w >= 6;
+      if (s.w >= 8.5) {
+        const lanes = [0];
+        if (s.w >= 9.5) lanes.push(-s.w / 4, s.w / 4);
+        for (const off of lanes) {
+          const dashLen = off === 0 ? 3 : 2.4, gap = off === 0 ? 5 : 4.6, wid = off === 0 ? 0.15 : 0.13;
+          const from = t0 + (jStart && crossing ? 5.5 : 1.2);
+          for (let t = from; t + dashLen < t1; t += dashLen + gap) {
+            const tc = t + dashLen / 2;
+            const cx = s.x1 + ux * tc - uz * off, cz = s.z1 + uz * tc + ux * off;
+            let covered = false;
+            for (const o of tsegs) {
+              if (o === s) continue;
+              if (segDist(cx, cz, o) < o.w / 2 + 2.6) { covered = true; break; }
+            }
+            if (covered) continue;
+            mark(cx, cz, ux, uz, dashLen / 2, wid);
+          }
+        }
+      }
+      if (crossing) {
+        const bar = (tAt) => {
+          for (let o = -s.w / 2 + 0.9; o <= s.w / 2 - 0.9; o += 1.0) {
+            const cx = s.x1 + ux * tAt - uz * o, cz = s.z1 + uz * tAt + ux * o;
+            let covered = false;
+            for (const q2 of tsegs) {
+              if (q2 === s) continue;
+              if (segDist(cx, cz, q2) < q2.w / 2 + 0.3) { covered = true; break; }
+            }
+            if (covered) continue;
+            mark(cx, cz, ux, uz, 1.6, 0.25);
+          }
+        };
+        if (jStart && t0 + 3.6 < t1) bar(t0 + 2.0);
+        if (jEnd && t1 - 3.6 > t0) bar(t1 - 2.0);
+      }
     }
   }
   window.__markN = (window.__markN || 0) + MARKQ.length / 3;
