@@ -30456,7 +30456,7 @@ var WebGLRenderer = class {
 
 // osm-walker.mjs
 var status = document.getElementById("status");
-var ASSET_V = "?v=10";
+var ASSET_V = "?v=11";
 var PACK = "./jerusalem-pack.scp" + ASSET_V;
 var PANELS = ["./jerusalem-panels-1.scp" + ASSET_V, "./jerusalem-panels-2.scp" + ASSET_V, "./jerusalem-panels-e.scp" + ASSET_V, "./jerusalem-panels-f.scp" + ASSET_V];
 async function range(url, start, len, tries) {
@@ -31360,9 +31360,70 @@ function onRoad(x, z) {
   return false;
 }
 await stream(player.x, player.z, true);
+var mode = "walk";
+var bikeV = 0;
+var lean = 0;
+var bike = new Group();
+{
+  const bodyMat = new MeshLambertMaterial({ color: 9380896 });
+  const darkMat = new MeshLambertMaterial({ color: 1710618 });
+  const trimMat = new MeshLambertMaterial({ color: 10133670 });
+  const tank = new Mesh(new BoxGeometry(0.54, 0.38, 1.02), bodyMat);
+  tank.position.set(0, 0.86, 0.02);
+  const seat = new Mesh(new BoxGeometry(0.44, 0.18, 0.74), darkMat);
+  seat.position.set(0, 1.02, -0.42);
+  const frame2 = new Mesh(new BoxGeometry(0.3, 0.46, 1.5), darkMat);
+  frame2.position.set(0, 0.62, 0);
+  const bar = new Mesh(new BoxGeometry(0.7, 0.08, 0.08), trimMat);
+  bar.position.set(0, 1.14, 0.62);
+  const fork = new Mesh(new BoxGeometry(0.1, 0.62, 0.1), trimMat);
+  fork.position.set(0, 0.66, 0.78);
+  fork.rotation.x = -0.32;
+  const wheelG = (function (r, w, n) {
+    const pos = [], idx = [];
+    for (let i = 0; i < n; i++) {
+      const a = i / n * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
+      pos.push(-w / 2, r * ca, r * sa, w / 2, r * ca, r * sa);
+    }
+    for (let i = 0; i < n; i++) {
+      const a0 = i * 2, a1 = ((i + 1) % n) * 2;
+      idx.push(a0, a1, a0 + 1, a0 + 1, a1, a1 + 1);
+    }
+    for (let i = 1; i < n - 1; i++) idx.push(0, i * 2, (i + 1) * 2);
+    for (let i = 1; i < n - 1; i++) idx.push(1, (i + 1) * 2 + 1, i * 2 + 1);
+    const g = new BufferGeometry();
+    g.setAttribute("position", new Float32BufferAttribute(pos, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+  })(0.31, 0.13, 16);
+  const w1 = new Mesh(wheelG, darkMat);
+  w1.position.set(0, 0.31, 0.78);
+  const w2 = new Mesh(wheelG, darkMat);
+  w2.position.set(0, 0.31, -0.72);
+  const lamp = new Mesh(new BoxGeometry(0.17, 0.11, 0.06), new MeshLambertMaterial({ color: 15263736 }));
+  lamp.position.set(0, 1.02, 0.72);
+  const rear = new Mesh(new BoxGeometry(0.26, 0.64, 0.15), darkMat);
+  rear.position.set(0, 0.33, -0.74);
+  const tail = new Mesh(new BoxGeometry(0.16, 0.09, 0.06), new MeshLambertMaterial({ color: 12331008 }));
+  tail.position.set(0, 0.86, -0.86);
+  const fender = new Mesh(new BoxGeometry(0.4, 0.1, 0.5), bodyMat);
+  fender.position.set(0, 0.72, -0.62);
+  bike.add(tank, seat, frame2, bar, fork, w1, w2, lamp, rear, tail, fender);
+  bike.visible = false;
+  scene.add(bike);
+}
+function setMode(m) {
+  mode = m === "bike" ? "bike" : "walk";
+  bikeV = 0;
+  bike.visible = mode === "bike";
+  const el = document.getElementById("modebtn");
+  if (el) el.textContent = mode === "bike" ? "\u05d9\u05e8\u05d3 \u05de\u05d4\u05d0\u05d5\u05e4\u05e0\u05d5\u05e2 (M)" : "\u05e8כב \u05e2ל \u05d0ופנוע (M)";
+}
 var keys = /* @__PURE__ */ new Set();
 addEventListener("keydown", (e) => {
   keys.add(e.code);
+  if (e.code === "KeyM" && !e.repeat) setMode(mode === "bike" ? "walk" : "bike");
   if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) e.preventDefault();
 });
 addEventListener("keyup", (e) => keys.delete(e.code));
@@ -31375,26 +31436,53 @@ addEventListener("pointerup", () => {
 });
 addEventListener("pointermove", (e) => {
   if (!drag) return;
-  player.yaw -= (e.clientX - drag.x) * 4e-3;
+  if (mode !== "bike") player.yaw -= (e.clientX - drag.x) * 4e-3;
   player.pitch = Math.max(-1.1, Math.min(1.1, player.pitch - (e.clientY - drag.y) * 3e-3));
   drag = { x: e.clientX, y: e.clientY };
 });
 var last = performance.now();
 var lastStream = 0;
+function stepMove(dt, f, s, run) {
+  if (mode === "bike") {
+    const top = onRoad(player.x, player.z) ? 16.5 : 7.5;
+    if (f > 0) bikeV = Math.min(top, bikeV + 4.2 * dt);
+    else if (f < 0) bikeV = Math.max(-3.0, bikeV - 9.5 * dt);
+    else bikeV = Math.abs(bikeV) < 0.25 ? 0 : bikeV - Math.sign(bikeV) * Math.min(Math.abs(bikeV), 2.2 * dt);
+    const turn = s * (1.15 / (1 + Math.abs(bikeV) * 0.13)) * (bikeV >= 0 ? 1 : -1);
+    player.yaw += turn * dt;
+    const step = bikeV * dt;
+    const nx = player.x + Math.sin(player.yaw) * -step;
+    const nz = player.z + Math.cos(player.yaw) * -step;
+    let hit = false;
+    if (!blocked(nx, player.z)) player.x = nx; else hit = true;
+    if (!blocked(player.x, nz)) player.z = nz; else hit = true;
+    if (hit) bikeV *= 0.25;
+    const by = heightAt(player.x, player.z);
+    bike.position.set(player.x, by, player.z);
+    lean += (Math.max(-0.32, Math.min(0.32, -turn * 0.32 * Math.min(1, Math.abs(bikeV) / 6))) - lean) * Math.min(1, dt * 6);
+    bike.rotation.set(0, player.yaw, lean);
+    const fx = Math.sin(player.yaw), fz = Math.cos(player.yaw);
+    camera.position.set(player.x + fx * 4.4, by + 2.15, player.z + fz * 4.4);
+    camera.rotation.order = "YXZ";
+    camera.lookAt(player.x - fx * 3.0, by + 1.35, player.z - fz * 3.0);
+  } else {
+    const speed = (run ? 5.4 : 1.9) * (onRoad(player.x, player.z) ? 1 : 0.92);
+    const nx = player.x + (Math.sin(player.yaw) * -f + Math.cos(player.yaw) * s) * speed * dt;
+    const nz = player.z + (Math.cos(player.yaw) * -f - Math.sin(player.yaw) * s) * speed * dt;
+    if (!blocked(nx, player.z)) player.x = nx;
+    if (!blocked(player.x, nz)) player.z = nz;
+    camera.position.set(player.x, (QAeye ? QAeye.y : 1.68) + heightAt(player.x, player.z), player.z);
+    camera.rotation.order = "YXZ";
+    camera.rotation.set(QAeye ? QAeye.pitch : player.pitch, player.yaw, 0, "YXZ");
+  }
+}
 function frame(t) {
   const dt = Math.min(0.05, (t - last) / 1e3);
   last = t;
   const f = (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0) - (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0);
   const s = (keys.has("KeyD") || keys.has("ArrowRight") ? 1 : 0) - (keys.has("KeyA") || keys.has("ArrowLeft") ? 1 : 0);
   const run = keys.has("ShiftLeft") || keys.has("ShiftRight");
-  const speed = (run ? 5.4 : 1.9) * (onRoad(player.x, player.z) ? 1 : 0.92);
-  const nx = player.x + (Math.sin(player.yaw) * -f + Math.cos(player.yaw) * s) * speed * dt;
-  const nz = player.z + (Math.cos(player.yaw) * -f - Math.sin(player.yaw) * s) * speed * dt;
-  if (!blocked(nx, player.z)) player.x = nx;
-  if (!blocked(player.x, nz)) player.z = nz;
-  camera.position.set(player.x, (QAeye ? QAeye.y : 1.68) + heightAt(player.x, player.z), player.z);
-  camera.rotation.order = "YXZ";
-  camera.rotation.set(QAeye ? QAeye.pitch : player.pitch, player.yaw, 0, "YXZ");
+  stepMove(dt, f, s, run);
   sky.position.set(camera.position.x, camera.position.y - 40, camera.position.z);
   sun.position.set(player.x + 120, 170, player.z + 80);
   sun.target.position.set(player.x, 0, player.z);
@@ -31417,6 +31505,15 @@ addEventListener("resize", () => {
 });
 var QAeye = null;
 window.walkerQA = {
+  mode: (m) => { setMode(m); return mode; },
+  ride: (v) => { bikeV = v || 0; return bikeV; },
+  speed: () => bikeV,
+  sim: (secs, k) => {
+    const n = Math.round((secs || 1) / 0.016);
+    for (let i = 0; i < n; i++) stepMove(0.016, (k && k.f) || 0, (k && k.s) || 0, !!(k && k.run));
+    return { v: bikeV, x: player.x, z: player.z, yaw: player.yaw, mode };
+  },
+  pos2: () => ({ x: player.x, z: player.z, yaw: player.yaw, mode }),
   near: (R) => {
     const out = [];
     let n = 0;
